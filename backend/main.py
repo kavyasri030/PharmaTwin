@@ -51,6 +51,17 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+from fastapi.staticfiles import StaticFiles
+import os
+
+# Mount Website static files if present
+website_path = os.path.join(os.path.dirname(__file__), "..", "website")
+if not os.path.exists(website_path):
+    website_path = os.path.join(os.path.dirname(__file__), "website")
+
+if os.path.exists(website_path):
+    app.mount("/web", StaticFiles(directory=website_path, html=True), name="website")
+
 # Include API router
 app.include_router(api_router, prefix="/api/v1")
 
