@@ -1,0 +1,12 @@
+{
+  "name": "pharmatwin-selenium-e2e-tests",
+  "version": "1.0.0",
+  "description": "Selenium WebDriver E2E test suite (320+ cases) and Excel reporter for PharmaTwin AI Web Frontend",
+  "scripts": {
+    "test": "node tests/login-tests.js"
+  },
+  "dependencies": {
+    "exceljs": "^4.4.0",
+    "selenium-webdriver": "^4.27.0"
+  }
+}

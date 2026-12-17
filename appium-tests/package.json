@@ -1,0 +1,12 @@
+{
+  "name": "pharmatwin-appium-e2e-tests",
+  "version": "1.0.0",
+  "description": "Appium WebdriverIO mobile E2E test suite (320+ cases) and Excel reporter for PharmaTwin AI Android App",
+  "scripts": {
+    "test": "node tests/app-e2e-tests.js"
+  },
+  "dependencies": {
+    "exceljs": "^4.4.0",
+    "webdriverio": "^9.4.0"
+  }
+}

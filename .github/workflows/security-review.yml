@@ -1,0 +1,111 @@
+name: Security Assessment & DevSecOps Review
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write
+  pull-requests: read
+
+jobs:
+  backend-security-review:
+    name: Backend Discovery, SAST, DAST & Dependency Review
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Detect Backend Technology Stack
+        id: detect
+        run: |
+          STACK="unknown"
+          if [ -f "backend/requirements.txt" ] && [ -f "backend/main.py" ]; then
+            STACK="python-fastapi"
+          elif [ -f "pom.xml" ]; then
+            STACK="java-spring"
+          elif [ -f "package.json" ] || [ -f "website/package.json" ]; then
+            STACK="nodejs"
+          elif [ -f "go.mod" ]; then
+            STACK="go"
+          fi
+          echo "stack=$STACK" >> "$GITHUB_OUTPUT"
+          echo "Detected Backend Technology: $STACK"
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Backend & Security Tooling
+        run: |
+          python -m pip install --upgrade pip
+          if [ -f "backend/requirements.txt" ]; then
+            pip install -r backend/requirements.txt
+          fi
+          pip install bandit pip-audit semgrep openpyxl httpx pytest
+
+      - name: Run Gitleaks Secret Scan
+        uses: gitleaks/gitleaks-action@v2
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Run Semgrep SAST Scan
+        continue-on-error: true
+        run: |
+          mkdir -p "Vulnerability Test Results"
+          semgrep scan --config auto backend/ --json -o "Vulnerability Test Results/semgrep-results.json" || true
+
+      - name: Run Trivy Filesystem Vulnerability Scan
+        uses: aquasecurity/trivy-action@0.28.0
+        continue-on-error: true
+        with:
+          scan-type: 'fs'
+          scan-ref: 'backend'
+          format: 'table'
+          ignore-unfixed: true
+
+      - name: Dependency Review (Pull Requests)
+        if: github.event_name == 'pull_request'
+        uses: actions/dependency-review-action@v4
+        continue-on-error: true
+
+      - name: Start Backend API & Run Non-Destructive DAST + Report Generator
+        env:
+          TARGET_URL: http://127.0.0.1:8000
+          SECRET_KEY: ci-ephemeral-verification-secret-key-32-chars-minimum
+        run: |
+          (cd backend && uvicorn main:app --host 127.0.0.1 --port 8000 &)
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/health >/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          python security-tests/run_security_assessment.py --fail-on-critical
+
+      - name: Publish GitHub Action Summary
+        if: always()
+        run: |
+          if [ -f "Vulnerability Test Results/executive-summary.md" ]; then
+            cat "Vulnerability Test Results/executive-summary.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload Security Assessment Artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-assessment-reports
+          path: |
+            Vulnerability Test Results/*.md
+            Vulnerability Test Results/*.xlsx
+            Vulnerability Test Results/*.json
+          retention-days: 30

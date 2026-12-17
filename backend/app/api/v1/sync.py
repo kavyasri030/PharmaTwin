@@ -1,4 +1,5 @@
 """Real-Time WebSocket & State Synchronization API for Web + Flutter App."""
+import asyncio
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
@@ -61,11 +62,13 @@ async def get_workspace_history(
     db = get_db()
     per_table = max(5, min(limit, 20))
 
-    preds = await db.predictions.find({}).sort("created_at", -1).limit(per_table).to_list(per_table)
-    batches = await db.batches.find({}).sort("created_at", -1).limit(per_table).to_list(per_table)
-    sims = await db.simulations.find({}).sort("created_at", -1).limit(per_table).to_list(per_table)
-    reports = await db.reports.find({}).sort("created_at", -1).limit(per_table).to_list(per_table)
-    chats = await db.chat_messages.find({}).sort("created_at", -1).limit(per_table).to_list(per_table)
+    preds, batches, sims, reports, chats = await asyncio.gather(
+        db.predictions.find({}).sort("created_at", -1).limit(per_table).to_list(per_table),
+        db.batches.find({}).sort("created_at", -1).limit(per_table).to_list(per_table),
+        db.simulations.find({}).sort("created_at", -1).limit(per_table).to_list(per_table),
+        db.reports.find({}).sort("created_at", -1).limit(per_table).to_list(per_table),
+        db.chat_messages.find({}).sort("created_at", -1).limit(per_table).to_list(per_table),
+    )
 
     def _iso(val: Any) -> str:
         if isinstance(val, datetime):

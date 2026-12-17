@@ -1,0 +1,146 @@
+name: PharmaTwin AI — Complete 4-Suite QA, Security & Load Workflow
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  selenium-web-e2e:
+    name: 1. Selenium Web E2E Tests (320+ Cases)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Install Backend & Start Server
+        env:
+          SECRET_KEY: ci-selenium-ephemeral-secret-key-32-chars-minimum
+        run: |
+          pip install -r backend/requirements.txt
+          (cd backend && uvicorn main:app --host 127.0.0.1 --port 8000 &)
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8000/health && break || sleep 1; done
+      - name: Run Selenium E2E Tests & Generate Excel Report
+        env:
+          PHARMATWIN_WEB_URL: http://127.0.0.1:8000/web
+          PHARMATWIN_API_URL: http://127.0.0.1:8000/api/v1
+        run: |
+          cd selenium-tests
+          npm ci || npm install
+          node tests/login-tests.js
+      - name: Upload Selenium Excel Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: selenium-e2e-excel-report
+          path: selenium-tests/reports/*.xlsx
+
+  appium-mobile-e2e:
+    name: 2. Appium Mobile E2E Tests (320+ Cases)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Install Backend & Start Server
+        env:
+          SECRET_KEY: ci-appium-ephemeral-secret-key-32-chars-minimum
+        run: |
+          pip install -r backend/requirements.txt
+          (cd backend && uvicorn main:app --host 127.0.0.1 --port 8000 &)
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8000/health && break || sleep 1; done
+      - name: Run Appium E2E Tests & Generate Excel Report
+        env:
+          PHARMATWIN_API_URL: http://127.0.0.1:8000/api/v1
+        run: |
+          cd appium-tests
+          npm ci || npm install
+          node tests/app-e2e-tests.js
+      - name: Upload Appium Excel Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: appium-e2e-excel-report
+          path: appium-tests/reports/*.xlsx
+
+  security-assessment:
+    name: 3. Security Assessment (SAST, DAST & Dependencies)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install Tooling, Start API & Run Security Review
+        env:
+          TARGET_URL: http://127.0.0.1:8000
+          SECRET_KEY: ci-security-ephemeral-secret-key-32-chars-minimum
+        run: |
+          pip install -r backend/requirements.txt bandit pip-audit openpyxl httpx
+          (cd backend && uvicorn main:app --host 127.0.0.1 --port 8000 &)
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8000/health && break || sleep 1; done
+          python security-tests/run_security_assessment.py --fail-on-critical
+      - name: Publish Security Summary
+        if: always()
+        run: cat "Vulnerability Test Results/executive-summary.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload Security Excel & Markdown Reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-assessment-reports
+          path: |
+            Vulnerability Test Results/*.xlsx
+            Vulnerability Test Results/*.md
+
+  baseline-load-test:
+    name: 4. Baseline Load Test (100 VUs / 60s)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Start Backend & Run 100-VU 60s Load Test
+        env:
+          TARGET_URL: http://127.0.0.1:8000
+          LOAD_VUS: '100'
+          LOAD_DURATION_SECONDS: '60'
+          SECRET_KEY: ci-load-ephemeral-secret-key-32-chars-minimum
+        run: |
+          pip install -r backend/requirements.txt openpyxl httpx
+          (cd backend && uvicorn main:app --host 127.0.0.1 --port 8000 &)
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8000/health && break || sleep 1; done
+          python load-tests/baseline_load_test.py
+      - name: Upload Load Test Excel Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: load-test-excel-report
+          path: load-tests/reports/*.xlsx
+
+  bundle-all-excel-reports:
+    name: Collect All 4 Test Excel Reports
+    needs: [selenium-web-e2e, appium-mobile-e2e, security-assessment, baseline-load-test]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download All Individual Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: combined-reports
+      - name: Package Combined Excel Reports Bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: all-test-excel-reports
+          path: combined-reports/**/*.xlsx
+          retention-days: 30

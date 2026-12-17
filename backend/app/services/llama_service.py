@@ -1,6 +1,7 @@
 """Llama AI service backed by local/remote Ollama (llama3)."""
 from typing import Any, Dict, List, Optional
 import logging
+import time
 import httpx
 
 from app.core.config import settings
@@ -26,11 +27,16 @@ class LlamaService:
         self.base_url = settings.OLLAMA_BASE_URL.rstrip("/")
         self.model = settings.OLLAMA_MODEL
         self.timeout = settings.LLAMA_TIMEOUT_SECONDS
+        self._cached_status: Optional[Dict[str, Any]] = None
+        self._cached_at: float = 0.0
 
     async def check_status(self) -> Dict[str, Any]:
-        """Check whether Ollama is reachable and which Llama model is loaded."""
+        """Check whether Ollama is reachable (cached briefly to avoid stalling health/dashboard under load)."""
+        now = time.monotonic()
+        if self._cached_status is not None and (now - self._cached_at) < 10.0:
+            return dict(self._cached_status)
         try:
-            async with httpx.AsyncClient(timeout=3.0) as client:
+            async with httpx.AsyncClient(timeout=2.0) as client:
                 resp = await client.get(f"{self.base_url}/api/tags")
                 if resp.status_code == 200:
                     data = resp.json()
@@ -42,23 +48,29 @@ class LlamaService:
                             active_model = llama_models[0]
                         elif models:
                             active_model = models[0]
-                    return {
+                    status = {
                         "available": bool(models),
                         "provider": "Ollama",
                         "model": active_model,
                         "installed_models": models,
                         "endpoint": self.base_url,
                     }
+                    self._cached_status = status
+                    self._cached_at = now
+                    return dict(status)
         except Exception as exc:
             logger.debug(f"Ollama status check failed: {exc}")
 
-        return {
+        status = {
             "available": False,
             "provider": "Ollama",
             "model": self.model,
             "installed_models": [],
             "endpoint": self.base_url,
         }
+        self._cached_status = status
+        self._cached_at = now
+        return dict(status)
 
     async def _resolve_model(self) -> str:
         status = await self.check_status()
