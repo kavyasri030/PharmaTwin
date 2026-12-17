@@ -50,7 +50,7 @@ jobs:
           if [ -f "backend/requirements.txt" ]; then
             pip install -r backend/requirements.txt
           fi
-          pip install bandit pip-audit semgrep openpyxl httpx pytest
+          pip install bandit pip-audit openpyxl httpx pytest
 
       - name: Run Gitleaks Secret Scan
         uses: gitleaks/gitleaks-action@v2
@@ -62,7 +62,9 @@ jobs:
         continue-on-error: true
         run: |
           mkdir -p "Vulnerability Test Results"
-          semgrep scan --config auto backend/ --json -o "Vulnerability Test Results/semgrep-results.json" || true
+          python -m venv /tmp/semgrep-venv
+          /tmp/semgrep-venv/bin/pip install --quiet semgrep
+          /tmp/semgrep-venv/bin/semgrep scan --config auto backend/ --json -o "Vulnerability Test Results/semgrep-results.json" || true
 
       - name: Run Trivy Filesystem Vulnerability Scan
         uses: aquasecurity/trivy-action@v0.35.0
