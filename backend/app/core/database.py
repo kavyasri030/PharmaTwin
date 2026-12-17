@@ -268,7 +268,15 @@ class LocalDatabase:
         except Exception as exc:
             logger.warning(f"Failed saving local DB: {exc}")
 
+    async def create_auth_user(self, email: str, password: str, name: str, role: str) -> Optional[str]:
+        return None
+
+    async def verify_auth_password(self, email: str, password: str) -> Optional[dict]:
+        return None
+
     def __getattr__(self, name: str) -> LocalCollection:
+        if name.startswith("_"):
+            raise AttributeError(name)
         return LocalCollection(name, self)
 
 

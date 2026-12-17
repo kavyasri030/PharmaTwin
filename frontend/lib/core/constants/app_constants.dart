@@ -2,13 +2,13 @@ import 'package:flutter/foundation.dart';
 
 class AppConstants {
   static const String envBaseUrl = String.fromEnvironment('API_BASE_URL', defaultValue: '');
-  static const String productionBaseUrl = 'https://pharmatwin-tpee.onrender.com/api/v1';
+  static const String defaultLanBaseUrl = 'http://10.23.68.70:8000/api/v1';
 
   static String get baseUrl {
     if (envBaseUrl.isNotEmpty) return envBaseUrl;
     if (kIsWeb) return 'http://127.0.0.1:8000/api/v1';
     if (defaultTargetPlatform == TargetPlatform.android) {
-      return 'http://10.0.2.2:8000/api/v1';
+      return defaultLanBaseUrl;
     }
     return 'http://127.0.0.1:8000/api/v1';
   }
@@ -16,11 +16,13 @@ class AppConstants {
   static List<String> get candidateBaseUrls {
     final list = <String>[
       if (envBaseUrl.isNotEmpty) envBaseUrl,
-      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) ...[
+        defaultLanBaseUrl,
         'http://10.0.2.2:8000/api/v1',
+        'http://127.0.0.1:8000/api/v1',
+      ],
       'http://127.0.0.1:8000/api/v1',
       'http://localhost:8000/api/v1',
-      productionBaseUrl,
     ];
     return list.toSet().toList();
   }

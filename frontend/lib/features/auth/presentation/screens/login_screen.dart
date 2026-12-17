@@ -24,6 +24,70 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   bool _obscurePassword = true;
   bool _isLoading = false;
   bool _isGoogleLoading = false;
+  String _serverLabel = 'Detecting LAN server...';
+  bool _serverReachable = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _probeServer();
+  }
+
+  Future<void> _probeServer({bool force = false}) async {
+    final client = ref.read(apiClientProvider);
+    final url = await client.resolveBaseUrl(force: force);
+    if (!mounted) return;
+    final uri = Uri.tryParse(url);
+    final hostLabel = uri != null ? '${uri.host}:${uri.port}' : url;
+    setState(() {
+      _serverReachable = client.isResolved;
+      _serverLabel = client.isResolved ? 'Connected: $hostLabel' : 'Offline ($hostLabel) · Tap to set IP';
+    });
+  }
+
+  Future<void> _showServerDialog() async {
+    final client = ref.read(apiClientProvider);
+    final ctrl = TextEditingController(text: client.activeBaseUrl);
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppTheme.bgCard,
+        title: const Text('Backend Server URL', style: TextStyle(fontFamily: 'Orbitron', fontSize: 14, color: AppTheme.neonCyan)),
+        content: TextField(
+          controller: ctrl,
+          style: const TextStyle(color: Colors.white, fontFamily: 'SpaceMono', fontSize: 12),
+          decoration: const InputDecoration(
+            hintText: 'http://10.23.68.70:8000/api/v1',
+            hintStyle: TextStyle(color: AppTheme.textMuted),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () async {
+              Navigator.of(ctx).pop();
+              await _probeServer(force: true);
+            },
+            child: const Text('AUTO-SCAN LAN', style: TextStyle(color: AppTheme.neonGreen)),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              final ok = await client.testAndSetServerUrl(ctrl.text);
+              if (ctx.mounted) Navigator.of(ctx).pop();
+              if (!mounted) return;
+              final uri = Uri.tryParse(client.activeBaseUrl);
+              setState(() {
+                _serverReachable = ok;
+                _serverLabel = ok
+                    ? 'Connected: ${uri?.host ?? ''}:${uri?.port ?? 8000}'
+                    : 'Unreachable: ${ctrl.text.trim()}';
+              });
+            },
+            child: const Text('SAVE & TEST'),
+          ),
+        ],
+      ),
+    );
+  }
 
   @override
   void dispose() {
@@ -319,6 +383,46 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       ],
                     ),
                   ).animate().fadeIn(delay: 1.seconds),
+
+                  const SizedBox(height: 18),
+
+                  Center(
+                    child: InkWell(
+                      onTap: _showServerDialog,
+                      borderRadius: BorderRadius.circular(20),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(20),
+                          color: AppTheme.bgSurface,
+                          border: Border.all(
+                            color: _serverReachable
+                                ? AppTheme.neonGreen.withValues(alpha: 0.45)
+                                : AppTheme.neonOrange.withValues(alpha: 0.45),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              _serverReachable ? Icons.wifi_tethering : Icons.wifi_off,
+                              size: 14,
+                              color: _serverReachable ? AppTheme.neonGreen : AppTheme.neonOrange,
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              _serverLabel,
+                              style: TextStyle(
+                                fontFamily: 'SpaceMono',
+                                fontSize: 10,
+                                color: _serverReachable ? AppTheme.neonGreen : AppTheme.neonOrange,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),

@@ -24,7 +24,7 @@ jobs:
           SECRET_KEY: ci-selenium-ephemeral-secret-key-32-chars-minimum
         run: |
           pip install -r backend/requirements.txt
-          (cd backend && uvicorn main:app --host 127.0.0.1 --port 8000 &)
+          (cd backend && nohup uvicorn main:app --host 127.0.0.1 --port 8000 --no-access-log > /tmp/uvicorn_sel.log 2>&1 &)
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8000/health && break || sleep 1; done
       - name: Run Selenium E2E Tests & Generate Excel Report
         env:
@@ -57,7 +57,7 @@ jobs:
           SECRET_KEY: ci-appium-ephemeral-secret-key-32-chars-minimum
         run: |
           pip install -r backend/requirements.txt
-          (cd backend && uvicorn main:app --host 127.0.0.1 --port 8000 &)
+          (cd backend && nohup uvicorn main:app --host 127.0.0.1 --port 8000 --no-access-log > /tmp/uvicorn_app.log 2>&1 &)
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8000/health && break || sleep 1; done
       - name: Run Appium E2E Tests & Generate Excel Report
         env:
@@ -87,7 +87,7 @@ jobs:
           SECRET_KEY: ci-security-ephemeral-secret-key-32-chars-minimum
         run: |
           pip install -r backend/requirements.txt bandit pip-audit openpyxl httpx
-          (cd backend && uvicorn main:app --host 127.0.0.1 --port 8000 &)
+          (cd backend && nohup uvicorn main:app --host 127.0.0.1 --port 8000 --no-access-log > /tmp/uvicorn_sec.log 2>&1 &)
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8000/health && break || sleep 1; done
           python security-tests/run_security_assessment.py --fail-on-critical
       - name: Publish Security Summary
@@ -118,9 +118,12 @@ jobs:
           SECRET_KEY: ci-load-ephemeral-secret-key-32-chars-minimum
         run: |
           pip install -r backend/requirements.txt openpyxl httpx
-          (cd backend && uvicorn main:app --host 127.0.0.1 --port 8000 &)
+          (cd backend && nohup uvicorn main:app --host 127.0.0.1 --port 8000 --backlog 2048 --no-access-log > /tmp/uvicorn_load.log 2>&1 &)
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8000/health && break || sleep 1; done
           python load-tests/baseline_load_test.py
+      - name: Show Backend Log on Failure
+        if: failure()
+        run: cat /tmp/uvicorn_load.log || true
       - name: Upload Load Test Excel Report
         if: always()
         uses: actions/upload-artifact@v4

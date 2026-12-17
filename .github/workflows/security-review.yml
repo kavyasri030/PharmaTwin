@@ -65,7 +65,7 @@ jobs:
           semgrep scan --config auto backend/ --json -o "Vulnerability Test Results/semgrep-results.json" || true
 
       - name: Run Trivy Filesystem Vulnerability Scan
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.35.0
         continue-on-error: true
         with:
           scan-type: 'fs'
@@ -83,7 +83,7 @@ jobs:
           TARGET_URL: http://127.0.0.1:8000
           SECRET_KEY: ci-ephemeral-verification-secret-key-32-chars-minimum
         run: |
-          (cd backend && uvicorn main:app --host 127.0.0.1 --port 8000 &)
+          (cd backend && nohup uvicorn main:app --host 127.0.0.1 --port 8000 --no-access-log > /tmp/uvicorn_sec_review.log 2>&1 &)
           for i in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:8000/health >/dev/null; then
               break

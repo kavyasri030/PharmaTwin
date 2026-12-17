@@ -199,8 +199,9 @@ async def email_register(request: EmailRegisterRequest):
     resolved_role = role_map.get(request.role.lower(), UserRole.RESEARCHER)
 
     auth_user_id = None
-    if hasattr(db, "create_auth_user"):
-        auth_user_id = await db.create_auth_user(email, request.password, name, resolved_role)
+    create_auth_fn = getattr(db, "create_auth_user", None)
+    if callable(create_auth_fn):
+        auth_user_id = await create_auth_fn(email, request.password, name, resolved_role)
 
     new_user = {
         "firebase_uid": "",
@@ -240,8 +241,9 @@ async def email_login(request: EmailLoginRequest):
     if user_doc and user_doc.get("password_hash"):
         verified = _verify_password(request.password, user_doc["password_hash"])
 
-    if not verified and hasattr(db, "verify_auth_password"):
-        supa_auth = await db.verify_auth_password(email, request.password)
+    verify_auth_fn = getattr(db, "verify_auth_password", None)
+    if not verified and callable(verify_auth_fn):
+        supa_auth = await verify_auth_fn(email, request.password)
         if supa_auth and supa_auth.get("user"):
             verified = True
             supa_user = supa_auth["user"]

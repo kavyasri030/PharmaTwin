@@ -25,29 +25,50 @@ REPORT_DIR = Path(__file__).resolve().parent / "reports"
 REPORT_PATH = REPORT_DIR / "load-test-report.xlsx"
 
 
+async def wait_for_backend(client: httpx.AsyncClient, retries: int = 15) -> None:
+    for _ in range(retries):
+        try:
+            r = await client.get(f"{TARGET_URL}/health")
+            if r.status_code == 200:
+                return
+        except Exception:
+            pass
+        await asyncio.sleep(0.5)
+
+
 async def prepare_auth_token(client: httpx.AsyncClient) -> str:
     email = f"load_vu_{int(time.time())}@gmail.com"
     pwd = "LoadTestPassword123!"
-    reg = await client.post(
-        f"{TARGET_URL}/api/v1/auth/email-register",
-        json={"name": "Load Test User", "email": email, "password": pwd, "role": "researcher"},
-    )
-    if reg.status_code in (200, 201):
-        return reg.json().get("access_token", "")
-    login = await client.post(
-        f"{TARGET_URL}/api/v1/auth/email-login",
-        json={"email": email, "password": pwd},
-    )
-    if login.status_code == 200:
-        return login.json().get("access_token", "")
+    for attempt in range(5):
+        try:
+            reg = await client.post(
+                f"{TARGET_URL}/api/v1/auth/email-register",
+                json={"name": "Load Test User", "email": email, "password": pwd, "role": "researcher"},
+            )
+            if reg.status_code in (200, 201):
+                return reg.json().get("access_token", "")
+            login = await client.post(
+                f"{TARGET_URL}/api/v1/auth/email-login",
+                json={"email": email, "password": pwd},
+            )
+            if login.status_code == 200:
+                return login.json().get("access_token", "")
+        except Exception as exc:
+            print(f"[prepare_auth_token attempt {attempt + 1}] retrying after: {type(exc).__name__}: {exc}")
+            await asyncio.sleep(1.0)
     return ""
 
 
 async def run_load_test() -> Dict[str, Any]:
-    limits = httpx.Limits(max_connections=max(120, VIRTUAL_USERS + 20), max_keepalive_connections=max(100, VIRTUAL_USERS))
-    timeout = httpx.Timeout(10.0, connect=5.0)
+    limits = httpx.Limits(
+        max_connections=max(140, VIRTUAL_USERS + 30),
+        max_keepalive_connections=30,
+        keepalive_expiry=5.0,
+    )
+    timeout = httpx.Timeout(15.0, connect=5.0)
 
     async with httpx.AsyncClient(limits=limits, timeout=timeout) as client:
+        await wait_for_backend(client)
         token = await prepare_auth_token(client)
         auth_headers = {"Authorization": f"Bearer {token}"} if token else {}
 
@@ -232,6 +253,7 @@ async def main() -> None:
         "virtual_users": summary["virtual_users"],
         "duration_seconds": summary["duration_seconds"],
         "total_requests": summary["total_requests"],
+        "successful_requests": summary["successful_requests"],
         "rps": summary["rps"],
         "avg_ms": summary["avg_ms"],
         "min_ms": summary["min_ms"],
@@ -240,6 +262,8 @@ async def main() -> None:
         "failed_requests": summary["failed_requests"],
         "report": str(REPORT_PATH),
     }, indent=2))
+    if summary["successful_requests"] <= 0:
+        raise RuntimeError("Load test recorded 0 successful responses; backend may be down.")
 
 
 if __name__ == "__main__":

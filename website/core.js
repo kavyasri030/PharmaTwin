@@ -559,19 +559,21 @@
         body: JSON.stringify({ message, history: chatHistory.slice(-10), client: 'web' }),
       });
       document.getElementById(typingId)?.remove();
-      if (res.ok) {
-        const data = await res.json();
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.reply) {
         const replyKey = `assistant|local|${Date.now()}|${(data.reply || '').slice(0, 40)}`;
-        appendChatToContainer(containerId, 'assistant', data.reply || 'No response.', data.source || 'Llama 3', replyKey);
-        chatHistory.push({ role: 'assistant', content: data.reply || '' });
+        appendChatToContainer(containerId, 'assistant', data.reply, data.source || 'Llama 3', replyKey);
+        chatHistory.push({ role: 'assistant', content: data.reply });
         return data;
       }
-    } catch {
+      const errDetail = data.detail || `Server returned HTTP ${res.status}`;
+      appendChatToContainer(containerId, 'assistant', `Could not process request: ${errDetail}`, 'Notice');
+      return null;
+    } catch (err) {
       document.getElementById(typingId)?.remove();
+      appendChatToContainer(containerId, 'assistant', `Could not reach backend: ${err?.message || 'Network error'}`, 'Connection Notice');
+      return null;
     }
-
-    appendChatToContainer(containerId, 'assistant', 'Could not reach Llama 3 backend right now.', 'Connection Notice');
-    return null;
   }
 
   function initFloatingChat() {

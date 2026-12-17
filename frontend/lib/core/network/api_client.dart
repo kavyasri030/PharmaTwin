@@ -3,18 +3,20 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../constants/app_constants.dart';
+import 'lan_discovery.dart';
 
 class ApiClient {
   late final Dio _dio;
   final FlutterSecureStorage _storage = const FlutterSecureStorage();
   String _activeBaseUrl = AppConstants.baseUrl;
   bool _resolved = false;
+  Future<String>? _resolvingFuture;
 
   ApiClient() {
     _dio = Dio(BaseOptions(
       baseUrl: _activeBaseUrl,
       connectTimeout: const Duration(seconds: 30),
-      receiveTimeout: const Duration(seconds: 90),
+      receiveTimeout: const Duration(seconds: 120),
       headers: {
         'Content-Type': 'application/json',
         'Accept': 'application/json',
@@ -34,9 +36,31 @@ class ApiClient {
 
   Dio get dio => _dio;
   String get activeBaseUrl => _activeBaseUrl;
+  bool get isResolved => _resolved;
+
+  Future<bool> _probeHealth(Dio probeDio, String url) async {
+    try {
+      final resp = await probeDio.get('$url/health');
+      return resp.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
 
   Future<String> resolveBaseUrl({bool force = false}) async {
     if (_resolved && !force) return _activeBaseUrl;
+    if (_resolvingFuture != null && !force) return _resolvingFuture!;
+
+    final future = _doResolveBaseUrl();
+    _resolvingFuture = future;
+    try {
+      return await future;
+    } finally {
+      _resolvingFuture = null;
+    }
+  }
+
+  Future<String> _doResolveBaseUrl() async {
     final candidates = <String>[];
 
     try {
@@ -50,24 +74,68 @@ class ApiClient {
     candidates.addAll(AppConstants.candidateBaseUrls);
 
     final probeDio = Dio(BaseOptions(
-      connectTimeout: const Duration(milliseconds: 1800),
-      receiveTimeout: const Duration(milliseconds: 1800),
+      connectTimeout: const Duration(milliseconds: 1200),
+      receiveTimeout: const Duration(milliseconds: 1200),
     ));
 
-    for (final url in candidates.toSet()) {
-      try {
-        final resp = await probeDio.get('$url/health');
-        if (resp.statusCode == 200) {
-          _activeBaseUrl = url;
-          _dio.options.baseUrl = url;
-          _resolved = true;
-          return _activeBaseUrl;
+    // Probe static + saved URLs in parallel first
+    String? matched;
+    await Future.wait(candidates.toSet().map((url) async {
+      if (await _probeHealth(probeDio, url)) {
+        matched ??= url;
+      }
+    }));
+
+    // If none responded, run live LAN UDP + subnet auto-discovery
+    if (matched == null) {
+      final discovered = await discoverLanApiUrls();
+      for (final url in discovered) {
+        if (await _probeHealth(probeDio, url)) {
+          matched = url;
+          break;
         }
-      } catch (_) {}
+      }
     }
 
-    _resolved = true;
+    if (matched != null) {
+      _activeBaseUrl = matched!;
+      _dio.options.baseUrl = matched!;
+      _resolved = true;
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(AppConstants.kCustomBaseUrl, matched!);
+      } catch (_) {}
+      return _activeBaseUrl;
+    }
+
+    // Leave _resolved = false so next request can retry LAN discovery once firewall/Wi-Fi is ready
+    _resolved = false;
     return _activeBaseUrl;
+  }
+
+  Future<bool> testAndSetServerUrl(String rawInput) async {
+    var normalized = rawInput.trim().replaceAll(RegExp(r'/$'), '');
+    if (normalized.isEmpty) return false;
+    if (!normalized.startsWith('http://') && !normalized.startsWith('https://')) {
+      normalized = 'http://$normalized';
+    }
+    if (!normalized.contains(':8000') && !normalized.contains('/api/')) {
+      final uri = Uri.tryParse(normalized);
+      if (uri != null && uri.port == 0) {
+        normalized = '${uri.scheme}://${uri.host}:8000';
+      }
+    }
+    if (!normalized.endsWith('/api/v1')) {
+      normalized = '$normalized/api/v1';
+    }
+    final probeDio = Dio(BaseOptions(
+      connectTimeout: const Duration(milliseconds: 2500),
+      receiveTimeout: const Duration(milliseconds: 2500),
+    ));
+    final ok = await _probeHealth(probeDio, normalized);
+    await setCustomBaseUrl(normalized);
+    _resolved = ok;
+    return ok;
   }
 
   Future<void> setCustomBaseUrl(String url) async {
