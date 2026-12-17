@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Reports — PharmaTwin AI</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;700;800;900&family=Space+Mono:wght@400;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <link rel="stylesheet" href="style.css?v=5">
+</head>
+<body class="bg-deep auth-checking">
+  <div id="auth-verifying-banner" class="auth-verifying-banner">
+    <i class="fa-solid fa-shield-halved fa-beat"></i>
+    <span>VERIFYING CREDENTIALS...</span>
+  </div>
+  <canvas id="particle-canvas"></canvas>
+  <div class="cyber-grid"></div>
+  <div id="app-navbar-host"></div>
+
+  <main class="app-container page-enter">
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">REPORTS &amp; ANALYTICS EXPORT</h1>
+        <p class="page-subtitle">Generate Regulatory Stability &amp; AI Reports Synced with Mobile App</p>
+      </div>
+    </div>
+
+    <div class="reports-actions-grid">
+      <button class="report-action-card" onclick="generateReport('STABILITY')">
+        <i class="fa-solid fa-shield-halved text-green"></i>
+        <h4>STABILITY REPORT</h4>
+        <p>ICH Q1A shelf life &amp; Arrhenius kinetic summary.</p>
+      </button>
+      <button class="report-action-card" onclick="generateReport('AI')">
+        <i class="fa-solid fa-robot accent-cyan"></i>
+        <h4>LLAMA 3 AI SUMMARY</h4>
+        <p>AI ensemble prediction &amp; formulation recommendations.</p>
+      </button>
+      <button class="report-action-card" onclick="generateReport('BATCH')">
+        <i class="fa-solid fa-vials text-blue"></i>
+        <h4>BATCH ANALYSIS</h4>
+        <p>Cross-batch stability and degradation risk breakdown.</p>
+      </button>
+      <button class="report-action-card" onclick="generateReport('ICH')">
+        <i class="fa-solid fa-clipboard-check text-purple"></i>
+        <h4>ICH COMPLIANCE</h4>
+        <p>Zone I–VI climate stability compliance audit.</p>
+      </button>
+    </div>
+
+    <div class="glass-card full-width">
+      <div class="card-header">
+        <h3><i class="fa-solid fa-file-lines text-yellow"></i> GENERATED REPORTS</h3>
+        <span class="badge badge-cyan" id="reports-count-badge">0 Reports</span>
+      </div>
+      <div class="table-responsive">
+        <table class="cyber-table">
+          <thead>
+            <tr>
+              <th>REPORT ID</th>
+              <th>TITLE</th>
+              <th>TYPE</th>
+              <th>SCOPE</th>
+              <th>DATE</th>
+              <th>SIZE</th>
+            </tr>
+          </thead>
+          <tbody id="reports-tbody">
+            <tr><td colspan="6" style="text-align:center;padding:2rem;color:var(--text-muted);">No reports generated yet. Select a report card above to generate one.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+
+  <div id="floating-chat-host"></div>
+
+  <script src="core.js?v=6"></script>
+  <script>
+    async function loadReports() {
+      const res = await PharmaCore.apiFetch('/reports/');
+      if (!res.ok) return;
+      const data = await res.json();
+      const rows = data.reports || [];
+      document.getElementById('reports-count-badge').innerText = `${rows.length} Reports`;
+      const tbody = document.getElementById('reports-tbody');
+      if (!rows.length) {
+        tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:2rem;color:var(--text-muted);">No reports generated yet. Select a report card above to generate one.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = rows.map((r) => `
+        <tr>
+          <td><strong class="text-cyan">${PharmaCore.escapeHtml(r.report_id)}</strong></td>
+          <td>${PharmaCore.escapeHtml(r.title)}</td>
+          <td><span class="badge badge-purple">${PharmaCore.escapeHtml(r.report_type)}</span></td>
+          <td>${PharmaCore.escapeHtml(r.batch_id || 'Workspace')}</td>
+          <td>${PharmaCore.escapeHtml(r.created_at || '')}</td>
+          <td>${PharmaCore.escapeHtml(r.size || '1.9 MB')}</td>
+        </tr>
+      `).join('');
+    }
+
+    async function generateReport(type) {
+      const res = await PharmaCore.apiFetch('/reports/generate', {
+        method: 'POST',
+        body: JSON.stringify({ batch_id: 'Workspace', report_type: type }),
+      });
+      if (res.ok) {
+        PharmaCore.showToast(`${type} report generated & synced`);
+        await loadReports();
+      }
+    }
+    window.generateReport = generateReport;
+
+    document.addEventListener('DOMContentLoaded', async () => {
+      PharmaCore.initParticleCanvas();
+      if (!(await PharmaCore.requireAuth())) return;
+      PharmaCore.mountAppShell('reports');
+      await Promise.allSettled([PharmaCore.checkApiHealth(), loadReports()]);
+      PharmaCore.initRealtimeSync((msg) => {
+        if (msg.type === 'report_generated' || msg.type === 'sync_connected') {
+          loadReports();
+          if (msg.type === 'report_generated') PharmaCore.showToast('New report synced in real time');
+        }
+      });
+    });
+  </script>
+</body>
+</html>

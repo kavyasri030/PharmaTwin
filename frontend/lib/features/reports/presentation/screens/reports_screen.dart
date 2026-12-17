@@ -1,54 +1,101 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../core/network/realtime_sync_service.dart';
+import '../../../../core/providers/auth_provider.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../shared/widgets/glass_card.dart';
 import '../../../../shared/widgets/particle_background.dart';
 
-class ReportsScreen extends StatefulWidget {
+class ReportsScreen extends ConsumerStatefulWidget {
   const ReportsScreen({super.key});
 
   @override
-  State<ReportsScreen> createState() => _ReportsScreenState();
+  ConsumerState<ReportsScreen> createState() => _ReportsScreenState();
 }
 
-class _ReportsScreenState extends State<ReportsScreen> {
+class _ReportsScreenState extends ConsumerState<ReportsScreen> {
   bool _isGenerating = false;
   String? _generatingType;
+  StreamSubscription<Map<String, dynamic>>? _syncSub;
+  List<Map<String, dynamic>> _reports = [];
 
-  final List<Map<String, dynamic>> _reports = [
-    {
-      'title': 'Stability Analysis Report – PT-2024-A09',
-      'type': 'STABILITY',
-      'date': '2024-01-15',
-      'size': '2.4 MB',
-      'color': AppTheme.neonGreen,
-      'icon': Icons.shield_outlined,
-    },
-    {
-      'title': 'AI Prediction Summary – Ibuprofen Batch',
-      'type': 'PREDICTION',
-      'date': '2024-01-14',
-      'size': '1.8 MB',
-      'color': AppTheme.neonBlue,
-      'icon': Icons.auto_awesome_outlined,
-    },
-    {
-      'title': 'Monte Carlo Simulation – Q1 2024',
-      'type': 'SIMULATION',
-      'date': '2024-01-12',
-      'size': '3.1 MB',
-      'color': AppTheme.neonPurple,
-      'icon': Icons.scatter_plot_outlined,
-    },
-    {
-      'title': 'ICH Compliance Batch Summary',
-      'type': 'COMPLIANCE',
-      'date': '2024-01-10',
-      'size': '1.2 MB',
-      'color': AppTheme.neonYellow,
-      'icon': Icons.fact_check_outlined,
-    },
-  ];
+  @override
+  void initState() {
+    super.initState();
+    _loadReports();
+    _syncSub = ref.read(realtimeSyncProvider.notifier).events.listen((event) {
+      final type = event['type']?.toString() ?? '';
+      if ((type == 'report_generated' || type == 'sync_connected') && mounted) {
+        _loadReports();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _syncSub?.cancel();
+    super.dispose();
+  }
+
+  Color _colorForType(String type) {
+    switch (type.toUpperCase()) {
+      case 'STABILITY':
+        return AppTheme.neonGreen;
+      case 'AI':
+      case 'PREDICTION':
+        return AppTheme.neonBlue;
+      case 'BATCH':
+      case 'SIMULATION':
+        return AppTheme.neonCyan;
+      default:
+        return AppTheme.neonPurple;
+    }
+  }
+
+  IconData _iconForType(String type) {
+    switch (type.toUpperCase()) {
+      case 'STABILITY':
+        return Icons.shield_outlined;
+      case 'AI':
+      case 'PREDICTION':
+        return Icons.auto_awesome_outlined;
+      case 'BATCH':
+      case 'SIMULATION':
+        return Icons.scatter_plot_outlined;
+      default:
+        return Icons.fact_check_outlined;
+    }
+  }
+
+  Future<void> _loadReports() async {
+    try {
+      final resp = await ref.read(apiClientProvider).get('/reports/');
+      final list = resp.data['reports'] as List<dynamic>? ?? [];
+      if (mounted) {
+        setState(() {
+          _reports = list.map((raw) {
+            final r = Map<String, dynamic>.from(raw as Map);
+            final type = r['report_type']?.toString() ?? 'STABILITY';
+            return {
+              'title': r['title']?.toString() ?? 'Report',
+              'type': type,
+              'date': r['created_at']?.toString() ?? 'Today',
+              'size': r['size']?.toString() ?? '1.8 MB',
+              'color': _colorForType(type),
+              'icon': _iconForType(type),
+            };
+          }).toList();
+        });
+        return;
+      }
+    } catch (_) {}
+
+    if (mounted) {
+      setState(() {});
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -62,10 +109,10 @@ class _ReportsScreenState extends State<ReportsScreen> {
               slivers: [
                 SliverToBoxAdapter(child: _buildHeader(context)),
                 SliverToBoxAdapter(child: _buildGenerateSection()),
-                SliverToBoxAdapter(
+                const SliverToBoxAdapter(
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                    child: const Text(
+                    padding: EdgeInsets.fromLTRB(16, 8, 16, 0),
+                    child: Text(
                       'RECENT REPORTS',
                       style: TextStyle(
                         fontFamily: 'Orbitron',
@@ -78,19 +125,35 @@ class _ReportsScreenState extends State<ReportsScreen> {
                 ),
                 SliverPadding(
                   padding: const EdgeInsets.all(16),
-                  sliver: SliverList(
-                    delegate: SliverChildBuilderDelegate(
-                      (context, index) {
-                        final report = _reports[index];
-                        return _ReportCard(report: report)
-                            .animate()
-                            .fadeIn(
-                                delay: Duration(milliseconds: 100 * index))
-                            .slideX(begin: 0.1);
-                      },
-                      childCount: _reports.length,
-                    ),
-                  ),
+                  sliver: _reports.isEmpty
+                      ? const SliverToBoxAdapter(
+                          child: Padding(
+                            padding: EdgeInsets.symmetric(vertical: 40),
+                            child: Center(
+                              child: Text(
+                                'No reports generated yet.',
+                                style: TextStyle(
+                                  fontFamily: 'SpaceMono',
+                                  fontSize: 12,
+                                  color: AppTheme.textMuted,
+                                ),
+                              ),
+                            ),
+                          ),
+                        )
+                      : SliverList(
+                          delegate: SliverChildBuilderDelegate(
+                            (context, index) {
+                              final report = _reports[index];
+                              return _ReportCard(report: report)
+                                  .animate()
+                                  .fadeIn(
+                                      delay: Duration(milliseconds: 80 * index))
+                                  .slideX(begin: 0.05);
+                            },
+                            childCount: _reports.length,
+                          ),
+                        ),
                 ),
                 const SliverPadding(padding: EdgeInsets.only(bottom: 100)),
               ],
@@ -130,8 +193,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
           const Spacer(),
           Container(
             padding: const EdgeInsets.all(8),
-            decoration: AppTheme.neonCardDecoration(
-                glowColor: AppTheme.neonYellow),
+            decoration:
+                AppTheme.neonCardDecoration(glowColor: AppTheme.neonYellow),
             child: const Icon(Icons.picture_as_pdf_outlined,
                 color: AppTheme.neonYellow, size: 22),
           ),
@@ -144,7 +207,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
       child: GlassCard(
-        borderColor: AppTheme.neonYellow.withOpacity(0.3),
+        borderColor: AppTheme.neonYellow.withValues(alpha: 0.3),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -198,8 +261,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                     label: 'ICH\nCOMPLIANCE',
                     icon: Icons.fact_check_outlined,
                     color: AppTheme.neonPurple,
-                    isLoading:
-                        _isGenerating && _generatingType == 'ICH',
+                    isLoading: _isGenerating && _generatingType == 'ICH',
                     onTap: () => _generate('ICH'),
                   ),
                 ],
@@ -216,15 +278,31 @@ class _ReportsScreenState extends State<ReportsScreen> {
       _isGenerating = true;
       _generatingType = type;
     });
-    await Future.delayed(const Duration(seconds: 2));
-    if (mounted) {
-      setState(() => _isGenerating = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('$type report generated successfully'),
-          backgroundColor: AppTheme.neonGreen,
-        ),
+    try {
+      await ref.read(apiClientProvider).post(
+        '/reports/generate',
+        data: {'batch_id': 'Workspace', 'report_type': type},
       );
+      await _loadReports();
+      if (mounted) {
+        setState(() => _isGenerating = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('$type report generated & synced'),
+            backgroundColor: AppTheme.neonGreen,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _isGenerating = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Report generation failed: $e'),
+            backgroundColor: AppTheme.neonRed,
+          ),
+        );
+      }
     }
   }
 }
@@ -253,8 +331,8 @@ class _GenerateButton extends StatelessWidget {
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(12),
-          color: color.withOpacity(0.08),
-          border: Border.all(color: color.withOpacity(0.3)),
+          color: color.withValues(alpha: 0.08),
+          border: Border.all(color: color.withValues(alpha: 0.3)),
         ),
         child: Column(
           children: [
@@ -294,82 +372,86 @@ class _ReportCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final color = report['color'] as Color;
 
-    return GlassCard(
-      borderColor: color.withOpacity(0.2),
-      child: Row(
-        children: [
-          Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(10),
-              color: color.withOpacity(0.1),
-              border: Border.all(color: color.withOpacity(0.3)),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: GlassCard(
+        borderColor: color.withValues(alpha: 0.2),
+        child: Row(
+          children: [
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(10),
+                color: color.withValues(alpha: 0.1),
+                border: Border.all(color: color.withValues(alpha: 0.3)),
+              ),
+              child: Icon(report['icon'] as IconData, color: color, size: 22),
             ),
-            child: Icon(report['icon'] as IconData, color: color, size: 22),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  report['title'],
-                  style: const TextStyle(
-                    fontFamily: 'SpaceMono',
-                    fontSize: 11,
-                    color: AppTheme.textPrimary,
-                    height: 1.4,
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    report['title']?.toString() ?? '',
+                    style: const TextStyle(
+                      fontFamily: 'SpaceMono',
+                      fontSize: 11,
+                      color: AppTheme.textPrimary,
+                      height: 1.4,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 4),
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 6, vertical: 1),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(3),
-                        color: color.withOpacity(0.1),
-                        border: Border.all(color: color.withOpacity(0.3)),
-                      ),
-                      child: Text(
-                        report['type'],
-                        style: TextStyle(
-                          fontFamily: 'Orbitron',
-                          fontSize: 8,
-                          color: color,
-                          letterSpacing: 0.8,
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 6, vertical: 1),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(3),
+                          color: color.withValues(alpha: 0.1),
+                          border:
+                              Border.all(color: color.withValues(alpha: 0.3)),
+                        ),
+                        child: Text(
+                          report['type']?.toString() ?? '',
+                          style: TextStyle(
+                            fontFamily: 'Orbitron',
+                            fontSize: 8,
+                            color: color,
+                            letterSpacing: 0.8,
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      '${report['date']} · ${report['size']}',
-                      style: const TextStyle(
-                        fontFamily: 'SpaceMono',
-                        fontSize: 9,
-                        color: AppTheme.textMuted,
+                      const SizedBox(width: 8),
+                      Text(
+                        '${report['date']} · ${report['size']}',
+                        style: const TextStyle(
+                          fontFamily: 'SpaceMono',
+                          fontSize: 9,
+                          color: AppTheme.textMuted,
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-              ],
+                    ],
+                  ),
+                ],
+              ),
             ),
-          ),
-          IconButton(
-            icon: const Icon(Icons.download_outlined,
-                color: AppTheme.textMuted, size: 20),
-            onPressed: () {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text('Downloading ${report['title']}...'),
-                  backgroundColor: color,
-                ),
-              );
-            },
-          ),
-        ],
+            IconButton(
+              icon: const Icon(Icons.download_outlined,
+                  color: AppTheme.textMuted, size: 20),
+              onPressed: () {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text('Prepared ${report['title']}'),
+                    backgroundColor: color,
+                  ),
+                );
+              },
+            ),
+          ],
+        ),
       ),
     );
   }

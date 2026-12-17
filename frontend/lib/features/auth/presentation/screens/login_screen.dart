@@ -1,7 +1,9 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../../core/network/realtime_sync_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/providers/auth_provider.dart';
 import '../../../../shared/widgets/particle_background.dart';
@@ -40,12 +42,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         _emailController.text.trim(),
         _passwordController.text,
       );
+      ref.read(realtimeSyncProvider.notifier).reconnect();
       if (mounted) context.go('/dashboard');
     } catch (e) {
       if (mounted) {
+        final msg = e is DioException
+            ? (e.message ?? 'Invalid email or password.')
+            : e.toString().replaceFirst('Exception: ', '');
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Login failed: ${e.toString()}'),
+            content: Text(msg),
             backgroundColor: AppTheme.neonRed,
           ),
         );
@@ -60,6 +66,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     try {
       final authService = ref.read(authServiceProvider);
       await authService.signInWithGoogle();
+      ref.read(realtimeSyncProvider.notifier).reconnect();
       if (mounted) context.go('/dashboard');
     } catch (e) {
       if (mounted) {

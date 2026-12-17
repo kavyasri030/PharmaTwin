@@ -1,14 +1,18 @@
-from fastapi import APIRouter, Depends, HTTPException, status
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-from pydantic import BaseModel, EmailStr
 from datetime import datetime, timedelta
 from typing import Optional
-from bson import ObjectId
-import jwt
+import hashlib
+import hmac
 import logging
+import secrets
 
-from app.core.database import get_db
+from bson import ObjectId
+from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel, EmailStr
+import jwt
+
 from app.core.config import settings
+from app.core.database import get_db
 from app.core.firebase import verify_firebase_token
 from app.models.models import User, UserRole
 
@@ -29,6 +33,19 @@ class RegisterRequest(BaseModel):
     name: str
     role: str = "researcher"
     id_token: str
+    password: Optional[str] = None
+
+
+class EmailLoginRequest(BaseModel):
+    email: EmailStr
+    password: str
+
+
+class EmailRegisterRequest(BaseModel):
+    name: str
+    email: EmailStr
+    password: str
+    role: str = "researcher"
 
 
 class TokenResponse(BaseModel):
@@ -38,6 +55,7 @@ class TokenResponse(BaseModel):
     role: str
     user_id: str
     name: str
+    email: str = ""
 
 
 class RefreshRequest(BaseModel):
@@ -54,7 +72,22 @@ class UserResponse(BaseModel):
     organization: Optional[str] = None
 
 
-# ─── JWT helpers ────────────────────────────────────────────────────────────
+# ─── Password & JWT helpers ────────────────────────────────────────────────
+
+def _hash_password(password: str) -> str:
+    salt = secrets.token_hex(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 120_000).hex()
+    return f"{salt}${digest}"
+
+
+def _verify_password(password: str, stored_hash: str) -> bool:
+    try:
+        salt, expected = stored_hash.split("$", 1)
+        digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 120_000).hex()
+        return hmac.compare_digest(digest, expected)
+    except Exception:
+        return False
+
 
 def create_access_token(user_id: str, email: str, role: str) -> str:
     payload = {
@@ -82,29 +115,27 @@ async def get_current_user(
     token = credentials.credentials
     db = get_db()
 
-    # Strategy 1: Try decoding as our own JWT first
+    # Strategy 1: Decode our own JWT first
     try:
         payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
         user_id = payload.get("sub")
-        if user_id:
-            try:
-                doc = await db.users.find_one({"_id": ObjectId(user_id)})
-                if doc and doc.get("is_active", True):
-                    return User(doc)
-            except Exception:
-                pass  # Fall through to Firebase verification
+        if user_id and ObjectId.is_valid(user_id):
+            doc = await db.users.find_one({"_id": ObjectId(user_id)})
+            if doc and doc.get("is_active", True):
+                return User(doc)
     except (jwt.ExpiredSignatureError, jwt.InvalidTokenError):
-        pass  # Fall through to Firebase verification
+        pass
 
-    # Strategy 2: Try verifying as a raw Firebase ID token
+    # Strategy 2: Verify as a raw Firebase ID token
     try:
         decoded = verify_firebase_token(token)
         firebase_uid = decoded["uid"]
-        email = decoded.get("email", "")
+        email = (decoded.get("email") or "").lower()
         name = decoded.get("name", email.split("@")[0] if email else "User")
 
-        # Find or create user
         user_doc = await db.users.find_one({"firebase_uid": firebase_uid})
+        if not user_doc and email:
+            user_doc = await db.users.find_one({"email": email})
         if not user_doc:
             new_user = {
                 "firebase_uid": firebase_uid,
@@ -121,12 +152,12 @@ async def get_current_user(
         else:
             await db.users.update_one(
                 {"_id": user_doc["_id"]},
-                {"$set": {"last_login": datetime.utcnow()}}
+                {"$set": {"firebase_uid": firebase_uid, "last_login": datetime.utcnow()}},
             )
 
         return User(user_doc)
     except Exception as e:
-        logger.warning(f"Firebase token verification also failed: {e}")
+        logger.warning(f"Token verification failed: {e}")
 
     raise HTTPException(status_code=401, detail="Not authenticated")
 
@@ -137,7 +168,126 @@ async def require_admin(current_user: User = Depends(get_current_user)) -> User:
     return current_user
 
 
+# Keep name alias so routes require authenticated login
+async def get_workspace_user(current_user: User = Depends(get_current_user)) -> User:
+    return current_user
+
+
 # ─── Endpoints ──────────────────────────────────────────────────────────────
+
+@router.post("/email-register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
+async def email_register(request: EmailRegisterRequest):
+    """Register a new user with email and password (shared across Web & Mobile App)."""
+    email = request.email.strip().lower()
+    name = request.name.strip()
+    if len(name) < 2:
+        raise HTTPException(status_code=400, detail="Full name must be at least 2 characters.")
+    if len(request.password) < 6:
+        raise HTTPException(status_code=400, detail="Password must be at least 6 characters.")
+
+    db = get_db()
+    existing = await db.users.find_one({"email": email})
+    if existing:
+        raise HTTPException(status_code=409, detail="An account with this email already exists.")
+
+    role_map = {
+        "admin": UserRole.ADMIN,
+        "researcher": UserRole.RESEARCHER,
+        "analyst": "analyst",
+        "user": UserRole.USER,
+    }
+    resolved_role = role_map.get(request.role.lower(), UserRole.RESEARCHER)
+
+    auth_user_id = None
+    if hasattr(db, "create_auth_user"):
+        auth_user_id = await db.create_auth_user(email, request.password, name, resolved_role)
+
+    new_user = {
+        "firebase_uid": "",
+        "email": email,
+        "name": name,
+        "password_hash": _hash_password(request.password),
+        "role": resolved_role,
+        "is_active": True,
+        "created_at": datetime.utcnow(),
+        "last_login": datetime.utcnow(),
+    }
+    if auth_user_id:
+        new_user["auth_user_id"] = auth_user_id
+
+    result = await db.users.insert_one(new_user)
+    new_user["_id"] = result.inserted_id
+
+    user = User(new_user)
+    return TokenResponse(
+        access_token=create_access_token(str(user.id), user.email, user.role),
+        refresh_token=create_refresh_token(str(user.id)),
+        role=user.role,
+        user_id=str(user.id),
+        name=user.name,
+        email=user.email,
+    )
+
+
+@router.post("/email-login", response_model=TokenResponse)
+async def email_login(request: EmailLoginRequest):
+    """Sign in with email and password (shared across Web & Mobile App)."""
+    email = request.email.strip().lower()
+    db = get_db()
+    user_doc = await db.users.find_one({"email": email})
+
+    verified = False
+    if user_doc and user_doc.get("password_hash"):
+        verified = _verify_password(request.password, user_doc["password_hash"])
+
+    if not verified and hasattr(db, "verify_auth_password"):
+        supa_auth = await db.verify_auth_password(email, request.password)
+        if supa_auth and supa_auth.get("user"):
+            verified = True
+            supa_user = supa_auth["user"]
+            if not user_doc:
+                meta_name = (supa_user.get("user_metadata") or {}).get("name") or email.split("@")[0]
+                app_role = (supa_user.get("app_metadata") or {}).get("role") or UserRole.RESEARCHER
+                user_doc = {
+                    "auth_user_id": supa_user.get("id"),
+                    "firebase_uid": "",
+                    "email": email,
+                    "name": meta_name,
+                    "password_hash": _hash_password(request.password),
+                    "role": app_role,
+                    "is_active": True,
+                    "created_at": datetime.utcnow(),
+                    "last_login": datetime.utcnow(),
+                }
+                res = await db.users.insert_one(user_doc)
+                user_doc["_id"] = res.inserted_id
+            elif not user_doc.get("password_hash"):
+                await db.users.update_one(
+                    {"_id": user_doc["_id"]},
+                    {"$set": {"password_hash": _hash_password(request.password), "auth_user_id": supa_user.get("id")}},
+                )
+
+    if not user_doc or not verified:
+        raise HTTPException(status_code=401, detail="Invalid email or password.")
+
+    if not user_doc.get("is_active", True):
+        raise HTTPException(status_code=403, detail="Account is disabled.")
+
+    await db.users.update_one(
+        {"_id": user_doc["_id"]},
+        {"$set": {"last_login": datetime.utcnow()}},
+    )
+
+    user = User(user_doc)
+    return TokenResponse(
+        access_token=create_access_token(str(user.id), user.email, user.role),
+        refresh_token=create_refresh_token(str(user.id)),
+        role=user.role,
+        user_id=str(user.id),
+        name=user.name,
+        email=user.email,
+    )
+
 
 @router.post("/login", response_model=TokenResponse)
 async def login(request: FirebaseLoginRequest):
@@ -145,19 +295,20 @@ async def login(request: FirebaseLoginRequest):
     try:
         decoded = verify_firebase_token(request.id_token)
         firebase_uid = decoded["uid"]
-        email = decoded.get("email", "")
+        email = (decoded.get("email") or "").lower()
     except Exception as e:
         raise HTTPException(status_code=401, detail=f"Invalid Firebase token: {e}")
 
     db = get_db()
     user_doc = await db.users.find_one({"firebase_uid": firebase_uid})
+    if not user_doc and email:
+        user_doc = await db.users.find_one({"email": email})
 
     if not user_doc:
-        # Auto-create user from Firebase data
         new_user = {
             "firebase_uid": firebase_uid,
             "email": email,
-            "name": decoded.get("name", email.split("@")[0]),
+            "name": decoded.get("name", email.split("@")[0] if email else "User"),
             "role": UserRole.RESEARCHER,
             "is_active": True,
             "created_at": datetime.utcnow(),
@@ -169,32 +320,31 @@ async def login(request: FirebaseLoginRequest):
     else:
         await db.users.update_one(
             {"_id": user_doc["_id"]},
-            {"$set": {"last_login": datetime.utcnow()}}
+            {"$set": {"firebase_uid": firebase_uid, "last_login": datetime.utcnow()}},
         )
 
     user = User(user_doc)
-    access_token = create_access_token(str(user.id), user.email, user.role)
-    refresh_token = create_refresh_token(str(user.id))
-
     return TokenResponse(
-        access_token=access_token,
-        refresh_token=refresh_token,
+        access_token=create_access_token(str(user.id), user.email, user.role),
+        refresh_token=create_refresh_token(str(user.id)),
         role=user.role,
         user_id=str(user.id),
         name=user.name,
+        email=user.email,
     )
 
 
 @router.post("/register", status_code=status.HTTP_201_CREATED)
 async def register(request: RegisterRequest):
-    """Register a new user."""
+    """Register a new user from Firebase."""
     try:
-        decoded = verify_firebase_token(request.id_token)
+        verify_firebase_token(request.id_token)
     except Exception as e:
         raise HTTPException(status_code=401, detail=f"Invalid Firebase token: {e}")
 
+    email = request.email.strip().lower()
     db = get_db()
-    existing = await db.users.find_one({"email": request.email})
+    existing = await db.users.find_one({"email": email})
     if existing:
         raise HTTPException(status_code=409, detail="User already exists")
 
@@ -206,14 +356,16 @@ async def register(request: RegisterRequest):
 
     new_user = {
         "firebase_uid": request.firebase_uid,
-        "email": request.email,
-        "name": request.name,
+        "email": email,
+        "name": request.name.strip(),
         "role": role_map.get(request.role.lower(), UserRole.RESEARCHER),
         "is_active": True,
         "created_at": datetime.utcnow(),
     }
-    result = await db.users.insert_one(new_user)
+    if request.password:
+        new_user["password_hash"] = _hash_password(request.password)
 
+    result = await db.users.insert_one(new_user)
     return {"message": "User registered successfully", "user_id": str(result.inserted_id)}
 
 
@@ -235,20 +387,20 @@ async def refresh_token(request: RefreshRequest):
         raise HTTPException(status_code=401, detail="Invalid refresh token")
 
     db = get_db()
+    if not user_id or not ObjectId.is_valid(user_id):
+        raise HTTPException(status_code=401, detail="Invalid refresh token")
     doc = await db.users.find_one({"_id": ObjectId(user_id)})
     if not doc:
         raise HTTPException(status_code=401, detail="User not found")
 
     user = User(doc)
-    access_token = create_access_token(str(user.id), user.email, user.role)
-    new_refresh_token = create_refresh_token(str(user.id))
-
     return TokenResponse(
-        access_token=access_token,
-        refresh_token=new_refresh_token,
+        access_token=create_access_token(str(user.id), user.email, user.role),
+        refresh_token=create_refresh_token(str(user.id)),
         role=user.role,
         user_id=str(user.id),
         name=user.name,
+        email=user.email,
     )
 
 

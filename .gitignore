@@ -28,6 +28,11 @@ ENV/
 env.bak/
 venv.bak/
 
-# Secrets
+# Node / Web
+node_modules/
+npm-debug.log*
+
+# Local runtime DB & Secrets
+backend/data/local_db.json
 firebase-credentials.json
 google-services.json

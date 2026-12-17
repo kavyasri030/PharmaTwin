@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Batch Management — PharmaTwin AI</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;700;800;900&family=Space+Mono:wght@400;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <link rel="stylesheet" href="style.css?v=5">
+</head>
+<body class="bg-deep auth-checking">
+  <div id="auth-verifying-banner" class="auth-verifying-banner">
+    <i class="fa-solid fa-shield-halved fa-beat"></i>
+    <span>VERIFYING CREDENTIALS...</span>
+  </div>
+  <canvas id="particle-canvas"></canvas>
+  <div class="cyber-grid"></div>
+  <div id="app-navbar-host"></div>
+
+  <main class="app-container page-enter">
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">BATCH MANAGEMENT</h1>
+        <p class="page-subtitle">Create, Search, Filter &amp; Sync Formulation Batches Across Web and Mobile App</p>
+      </div>
+      <div class="page-actions">
+        <button class="btn btn-primary" id="open-add-batch-modal">
+          <i class="fa-solid fa-plus"></i> Add New Batch
+        </button>
+      </div>
+    </div>
+
+    <div class="glass-card full-width">
+      <div class="table-toolbar">
+        <div class="search-box">
+          <i class="fa-solid fa-magnifying-glass"></i>
+          <input type="text" id="batch-search-input" placeholder="Search batch ID, drug name...">
+        </div>
+        <div class="filter-group">
+          <button class="filter-chip active" data-status="ALL">ALL</button>
+          <button class="filter-chip" data-status="active">ACTIVE</button>
+          <button class="filter-chip" data-status="review">REVIEW</button>
+          <button class="filter-chip" data-status="passed">PASSED</button>
+          <button class="filter-chip" data-status="failed">FAILED</button>
+        </div>
+      </div>
+
+      <div class="table-responsive">
+        <table class="cyber-table">
+          <thead>
+            <tr>
+              <th>BATCH ID</th>
+              <th>DRUG FORMULATION</th>
+              <th>STRENGTH</th>
+              <th>PACKAGING</th>
+              <th>STABILITY SCORE</th>
+              <th>DEGRADATION RISK</th>
+              <th>STATUS</th>
+              <th>ACTIONS</th>
+            </tr>
+          </thead>
+          <tbody id="batch-table-body">
+            <tr><td colspan="8" style="text-align:center;padding:2rem;color:var(--text-muted);">No formulation batches yet. Click "Add New Batch" to create one.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+
+  <div class="modal-backdrop" id="add-batch-modal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3><i class="fa-solid fa-box-archive accent-cyan"></i> ADD NEW FORMULATION BATCH</h3>
+        <button class="modal-close" id="close-modal-btn"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <form id="add-batch-form">
+        <div class="form-group">
+          <label for="new-batch-drug">DRUG NAME</label>
+          <input type="text" id="new-batch-drug" class="form-control" placeholder="e.g. Ibuprofen" required>
+        </div>
+        <div class="form-row" style="margin-top:0.8rem;">
+          <div class="form-group flex-1">
+            <label for="new-batch-strength">STRENGTH (mg)</label>
+            <input type="number" id="new-batch-strength" class="form-control" value="500" required>
+          </div>
+          <div class="form-group flex-1">
+            <label for="new-batch-size">BATCH SIZE (kg)</label>
+            <input type="number" id="new-batch-size" class="form-control" value="100" required>
+          </div>
+        </div>
+        <div class="form-group" style="margin-top:0.8rem;">
+          <label for="new-batch-pack">PACKAGING TYPE</label>
+          <select id="new-batch-pack" class="form-control">
+            <option value="Blister">PVC/PVDC Blister</option>
+            <option value="Alu-Alu">Alu-Alu Cold Formed</option>
+            <option value="HDPE Bottle">HDPE Bottle</option>
+          </select>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" id="cancel-modal-btn">Cancel</button>
+          <button type="submit" class="btn btn-primary">Create Batch</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="floating-chat-host"></div>
+
+  <script src="core.js?v=6"></script>
+  <script>
+    let batches = [];
+    let currentFilter = 'ALL';
+
+    function renderRows() {
+      const term = (document.getElementById('batch-search-input')?.value || '').toLowerCase();
+      const list = batches.filter((b) => {
+        const matchSearch = b.batchId.toLowerCase().includes(term) || b.formulation.toLowerCase().includes(term);
+        const matchStatus = currentFilter === 'ALL' || b.status === currentFilter.toLowerCase();
+        return matchSearch && matchStatus;
+      });
+      const tbody = document.getElementById('batch-table-body');
+      if (!list.length) {
+        tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:2rem;color:var(--text-muted);">No matching formulation batches found.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = list.map((b) => `
+        <tr>
+          <td><strong class="text-cyan">${PharmaCore.escapeHtml(b.batchId)}</strong></td>
+          <td>${PharmaCore.escapeHtml(b.formulation)}</td>
+          <td>${PharmaCore.escapeHtml(b.strength)}</td>
+          <td>${PharmaCore.escapeHtml(b.packaging)}</td>
+          <td><strong class="text-green">${(b.stabilityScore * 100).toFixed(0)}%</strong></td>
+          <td>${(b.riskScore * 100).toFixed(0)}%</td>
+          <td><span class="status-tag ${PharmaCore.escapeHtml(b.status)}">${PharmaCore.escapeHtml(b.status.toUpperCase())}</span></td>
+          <td>
+            <button class="btn-text" title="Delete Batch" onclick="deleteBatch('${PharmaCore.escapeHtml(b.id || b.batchId)}')"><i class="fa-solid fa-trash text-red"></i></button>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    async function loadBatches() {
+      const res = await PharmaCore.apiFetch('/batches/');
+      if (!res.ok) return;
+      const rows = await res.json();
+      batches = rows.map((b) => ({
+        id: b.id,
+        batchId: b.batch_id,
+        formulation: `${b.drug_name} ${Math.round(b.strength_mg)}mg ${b.dosage_form || 'Tablet'}`,
+        strength: `${Math.round(b.strength_mg)} mg`,
+        packaging: b.packaging_type || 'Blister',
+        stabilityScore: Number(b.stability_score ?? 0),
+        riskScore: Number(b.degradation_risk ?? 0),
+        status: (b.status || 'active').toLowerCase(),
+      }));
+      renderRows();
+    }
+
+    async function deleteBatch(id) {
+      await PharmaCore.apiFetch(`/batches/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      await loadBatches();
+    }
+    window.deleteBatch = deleteBatch;
+
+    document.addEventListener('DOMContentLoaded', async () => {
+      PharmaCore.initParticleCanvas();
+      if (!(await PharmaCore.requireAuth())) return;
+      PharmaCore.mountAppShell('batches');
+
+      document.getElementById('batch-search-input')?.addEventListener('input', renderRows);
+      document.querySelectorAll('.filter-chip').forEach((chip) => {
+        chip.addEventListener('click', () => {
+          document.querySelectorAll('.filter-chip').forEach((c) => c.classList.remove('active'));
+          chip.classList.add('active');
+          currentFilter = chip.getAttribute('data-status') || 'ALL';
+          renderRows();
+        });
+      });
+
+      const modal = document.getElementById('add-batch-modal');
+      document.getElementById('open-add-batch-modal')?.addEventListener('click', () => modal.classList.add('active'));
+      document.getElementById('close-modal-btn')?.addEventListener('click', () => modal.classList.remove('active'));
+      document.getElementById('cancel-modal-btn')?.addEventListener('click', () => modal.classList.remove('active'));
+
+      document.getElementById('add-batch-form')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        await PharmaCore.apiFetch('/batches/', {
+          method: 'POST',
+          body: JSON.stringify({
+            drug_name: document.getElementById('new-batch-drug').value.trim(),
+            dosage_form: 'Tablet',
+            strength_mg: parseFloat(document.getElementById('new-batch-strength').value) || 500,
+            drug_load_percent: 40.0,
+            batch_size_kg: parseFloat(document.getElementById('new-batch-size').value) || 100,
+            packaging_type: document.getElementById('new-batch-pack').value,
+            status: 'active',
+          }),
+        });
+        modal.classList.remove('active');
+        document.getElementById('add-batch-form').reset();
+        await loadBatches();
+      });
+
+      await Promise.allSettled([PharmaCore.checkApiHealth(), loadBatches()]);
+      PharmaCore.initRealtimeSync((msg) => {
+        if (['batch_created', 'batch_updated', 'batch_deleted', 'sync_connected'].includes(msg.type)) {
+          loadBatches();
+          if (msg.type === 'batch_created') PharmaCore.showToast('New batch synced in real time');
+          if (msg.type === 'batch_updated') PharmaCore.showToast('Batch status synced in real time');
+          if (msg.type === 'batch_deleted') PharmaCore.showToast('Batch deletion synced');
+        }
+      });
+    });
+  </script>
+</body>
+</html>

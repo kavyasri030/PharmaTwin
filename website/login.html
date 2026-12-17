@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sign In | PharmaTwin AI</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Orbitron:wght@500;700;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <link rel="stylesheet" href="style.css?v=6">
+</head>
+<body class="bg-deep">
+  <canvas id="particle-canvas" class="bg-canvas"></canvas>
+  <div class="cyber-grid"></div>
+
+  <main class="auth-center-page">
+    <section class="auth-box glass-card">
+      <div class="auth-header-center">
+        <div class="auth-logo-mark">
+          <i class="fa-solid fa-dna"></i>
+        </div>
+        <div class="auth-brand-pill">PHARMATWIN AI</div>
+        <h1 class="auth-title">SIGN IN</h1>
+        <p class="auth-subtitle">Enter your credentials to verify your account</p>
+      </div>
+
+      <div id="auth-success" class="auth-alert-success hidden"></div>
+      <div id="auth-error" class="auth-error hidden"></div>
+
+      <form id="login-form" class="auth-form" autocomplete="on" novalidate>
+        <div class="form-group">
+          <label for="login-email">EMAIL ADDRESS</label>
+          <div class="auth-field-wrap">
+            <i class="fa-solid fa-envelope auth-field-icon"></i>
+            <input type="email" id="login-email" class="auth-input" placeholder="you@company.com" autocomplete="email" required>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="login-password">PASSWORD</label>
+          <div class="auth-field-wrap">
+            <i class="fa-solid fa-lock auth-field-icon"></i>
+            <input type="password" id="login-password" class="auth-input" placeholder="Enter your password" autocomplete="current-password" required>
+            <button type="button" id="toggle-password" class="auth-eye-btn" aria-label="Show password">
+              <i class="fa-solid fa-eye"></i>
+            </button>
+          </div>
+        </div>
+
+        <button type="submit" id="login-submit" class="btn btn-primary btn-block btn-lg">
+          <i class="fa-solid fa-right-to-bracket"></i>
+          <span>SIGN IN</span>
+        </button>
+      </form>
+
+      <div class="auth-footer-link">
+        <span>Don't have an account?</span>
+        <a href="register.html">Create Account <i class="fa-solid fa-arrow-right"></i></a>
+      </div>
+    </section>
+  </main>
+
+  <script src="core.js?v=6"></script>
+  <script>
+    (async function initLoginPage() {
+      PharmaCore.initParticleCanvas();
+      await PharmaCore.resolveEndpoints();
+
+      const params = new URLSearchParams(window.location.search);
+      const emailInput = document.getElementById('login-email');
+      const passwordInput = document.getElementById('login-password');
+      const successBox = document.getElementById('auth-success');
+      const errBox = document.getElementById('auth-error');
+      const submitBtn = document.getElementById('login-submit');
+      const toggleBtn = document.getElementById('toggle-password');
+
+      if (params.get('registered') === '1') {
+        successBox.textContent = 'Account created in Supabase. Please sign in to verify your credentials.';
+        successBox.classList.remove('hidden');
+      }
+      if (params.get('email')) {
+        emailInput.value = params.get('email');
+        passwordInput.focus();
+      }
+
+      const existingToken = PharmaCore.getToken();
+      if (existingToken) {
+        try {
+          const meRes = await PharmaCore.apiFetch('/auth/me', { skipAuthRedirect: true });
+          if (meRes.ok) {
+            const me = await meRes.json();
+            PharmaCore.setAuthSession(existingToken, me);
+            window.location.replace('index.html');
+            return;
+          }
+          PharmaCore.clearAuthSession();
+        } catch {
+          PharmaCore.clearAuthSession();
+        }
+      }
+
+      toggleBtn.addEventListener('click', () => {
+        const isPass = passwordInput.type === 'password';
+        passwordInput.type = isPass ? 'text' : 'password';
+        toggleBtn.innerHTML = isPass
+          ? '<i class="fa-solid fa-eye-slash"></i>'
+          : '<i class="fa-solid fa-eye"></i>';
+      });
+
+      document.getElementById('login-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        errBox.classList.add('hidden');
+        successBox.classList.add('hidden');
+
+        const email = emailInput.value.trim();
+        const password = passwordInput.value;
+        if (!email || !password) {
+          errBox.textContent = 'Please enter both email address and password.';
+          errBox.classList.remove('hidden');
+          return;
+        }
+
+        submitBtn.disabled = true;
+        submitBtn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i><span>VERIFYING...</span>';
+
+        try {
+          const res = await PharmaCore.apiFetch('/auth/email-login', {
+            method: 'POST',
+            skipAuthRedirect: true,
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email, password })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || !data.access_token) {
+            const msg = Array.isArray(data.detail)
+              ? data.detail.map((d) => d.msg || 'Invalid input').join(', ')
+              : (data.detail || 'Invalid email or password.');
+            throw new Error(msg);
+          }
+
+          PharmaCore.saveAuthSession(data);
+
+          const verifyRes = await PharmaCore.apiFetch('/auth/me', { skipAuthRedirect: true });
+          if (!verifyRes.ok) {
+            PharmaCore.clearAuthSession();
+            throw new Error('Credential verification failed. Please try again.');
+          }
+          const verifiedUser = await verifyRes.json();
+          PharmaCore.setAuthSession(data.access_token, verifiedUser);
+
+          window.location.replace('index.html');
+        } catch (err) {
+          errBox.textContent = err.message || 'Sign in failed.';
+          errBox.classList.remove('hidden');
+          submitBtn.disabled = false;
+          submitBtn.innerHTML = '<i class="fa-solid fa-right-to-bracket"></i><span>SIGN IN</span>';
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

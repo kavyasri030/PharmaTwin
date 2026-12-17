@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Monte Carlo Simulation — PharmaTwin AI</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;700;800;900&family=Space+Mono:wght@400;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <link rel="stylesheet" href="style.css?v=5">
+</head>
+<body class="bg-deep auth-checking">
+  <div id="auth-verifying-banner" class="auth-verifying-banner">
+    <i class="fa-solid fa-shield-halved fa-beat"></i>
+    <span>VERIFYING CREDENTIALS...</span>
+  </div>
+  <canvas id="particle-canvas"></canvas>
+  <div class="cyber-grid"></div>
+  <div id="app-navbar-host"></div>
+
+  <main class="app-container page-enter">
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">MONTE CARLO STOCHASTIC ENGINE</h1>
+        <p class="page-subtitle">Probabilistic Environmental Uncertainty Simulation Synchronized with Mobile App</p>
+      </div>
+      <div class="page-actions">
+        <button class="btn btn-primary" id="run-sim-btn"><i class="fa-solid fa-play"></i> Run Simulation</button>
+      </div>
+    </div>
+
+    <div class="dashboard-row">
+      <div class="glass-card flex-1">
+        <div class="card-header">
+          <h3><i class="fa-solid fa-sliders accent-purple"></i> STOCHASTIC PARAMETERS</h3>
+        </div>
+
+        <div class="control-group">
+          <label>NUMBER OF ITERATIONS: <span class="val-highlight" id="sim-iter-val">1,000</span></label>
+          <input type="range" id="sim-iter-slider" min="100" max="5000" value="1000" step="100">
+        </div>
+        <div class="control-group" style="margin-top:0.8rem;">
+          <label>TEMP MEAN (°C): <span class="val-highlight" id="sim-tmean-val">25.0 °C</span></label>
+          <input type="range" id="sim-tmean-slider" min="10" max="45" value="25.0" step="0.5">
+        </div>
+        <div class="control-group" style="margin-top:0.8rem;">
+          <label>TEMP STD DEV (σ): <span class="val-highlight" id="sim-tstd-val">±2.0 °C</span></label>
+          <input type="range" id="sim-tstd-slider" min="0.1" max="5.0" value="2.0" step="0.1">
+        </div>
+        <div class="control-group" style="margin-top:0.8rem;">
+          <label>HUMIDITY MEAN (%RH): <span class="val-highlight" id="sim-hmean-val">60 %RH</span></label>
+          <input type="range" id="sim-hmean-slider" min="30" max="85" value="60" step="1">
+        </div>
+        <div class="control-group" style="margin-top:0.8rem;">
+          <label>HUMIDITY STD DEV (σ): <span class="val-highlight" id="sim-hstd-val">±5.0 %RH</span></label>
+          <input type="range" id="sim-hstd-slider" min="0.5" max="10.0" value="5.0" step="0.5">
+        </div>
+      </div>
+
+      <div class="glass-card flex-2">
+        <div class="card-header">
+          <h3><i class="fa-solid fa-chart-simple accent-cyan"></i> SHELF LIFE PROBABILITY DISTRIBUTION</h3>
+          <span class="badge badge-cyan" id="sim-status-badge">Awaiting Simulation</span>
+        </div>
+
+        <div class="sim-metrics-header">
+          <div class="sim-metric"><span>P5 (Conservative)</span><strong class="text-orange" id="sim-p5">--</strong></div>
+          <div class="sim-metric"><span>P50 (Median)</span><strong class="text-cyan" id="sim-p50">--</strong></div>
+          <div class="sim-metric"><span>P95 (Optimistic)</span><strong class="text-green" id="sim-p95">--</strong></div>
+          <div class="sim-metric"><span>Std Deviation (σ)</span><strong class="text-purple" id="sim-std">--</strong></div>
+        </div>
+
+        <div class="chart-container"><canvas id="sim-histogram-chart"></canvas></div>
+      </div>
+    </div>
+
+    <div class="glass-card full-width mt-4">
+      <div class="card-header">
+        <h3><i class="fa-solid fa-clock-rotate-left accent-cyan"></i> SYNCED SIMULATION HISTORY</h3>
+        <span class="badge badge-cyan" id="sim-history-count">0 Runs</span>
+      </div>
+      <div class="table-responsive">
+        <table class="cyber-table">
+          <thead>
+            <tr>
+              <th>DRUG</th>
+              <th>ITERATIONS</th>
+              <th>CONDITIONS</th>
+              <th>P5 / P50 / P95</th>
+              <th>STD DEV</th>
+              <th>TIME</th>
+            </tr>
+          </thead>
+          <tbody id="sim-history-tbody">
+            <tr><td colspan="6" style="text-align:center;padding:2rem;color:var(--text-muted);">No simulations run yet.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+
+  <div id="floating-chat-host"></div>
+
+  <script src="core.js?v=6"></script>
+  <script>
+    let simChart = null;
+
+    function initSimChart() {
+      const ctx = document.getElementById('sim-histogram-chart').getContext('2d');
+      simChart = new Chart(ctx, {
+        type: 'bar',
+        data: { labels: [], datasets: [{ label: 'Frequency', data: [], backgroundColor: 'rgba(0, 245, 255, 0.6)', borderColor: '#00F5FF', borderWidth: 1, borderRadius: 4 }] },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            x: { ticks: { color: '#8BAAC8', font: { family: 'Space Mono', size: 9 } } },
+            y: { ticks: { color: '#8BAAC8', font: { family: 'Space Mono', size: 9 } } }
+          }
+        }
+      });
+    }
+
+    function syncLabels() {
+      document.getElementById('sim-iter-val').innerText = parseInt(document.getElementById('sim-iter-slider').value, 10).toLocaleString();
+      document.getElementById('sim-tmean-val').innerText = `${parseFloat(document.getElementById('sim-tmean-slider').value).toFixed(1)} °C`;
+      document.getElementById('sim-tstd-val').innerText = `±${parseFloat(document.getElementById('sim-tstd-slider').value).toFixed(1)} °C`;
+      document.getElementById('sim-hmean-val').innerText = `${parseFloat(document.getElementById('sim-hmean-slider').value)} %RH`;
+      document.getElementById('sim-hstd-val').innerText = `±${parseFloat(document.getElementById('sim-hstd-slider').value).toFixed(1)} %RH`;
+    }
+
+    function applySimulation(sim) {
+      if (!sim || !simChart) return;
+      document.getElementById('sim-p5').innerText = `${Number(sim.percentile_5).toFixed(1)} Mo`;
+      document.getElementById('sim-p50').innerText = `${Number(sim.percentile_50).toFixed(1)} Mo`;
+      document.getElementById('sim-p95').innerText = `${Number(sim.percentile_95).toFixed(1)} Mo`;
+      document.getElementById('sim-std').innerText = `${Number(sim.std_shelf_life).toFixed(1)} Mo`;
+      document.getElementById('sim-status-badge').innerText = `${Number(sim.n_simulations).toLocaleString()} Runs Synced`;
+      simChart.data.labels = (sim.histogram?.bins || []).map((b) => `${Number(b).toFixed(0)}M`);
+      simChart.data.datasets[0].data = sim.histogram?.counts || [];
+      simChart.update();
+    }
+
+    async function loadSimHistory() {
+      const res = await PharmaCore.apiFetch('/simulations/history');
+      if (!res.ok) return;
+      const rows = await res.json();
+      document.getElementById('sim-history-count').innerText = `${rows.length} Runs`;
+      const tbody = document.getElementById('sim-history-tbody');
+      if (!rows.length) {
+        tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:2rem;color:var(--text-muted);">No simulations run yet.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = rows.map((s) => `
+        <tr>
+          <td><strong>${PharmaCore.escapeHtml(s.drug_name || 'Formulation')}</strong></td>
+          <td class="text-cyan">${Number(s.n_simulations || 0).toLocaleString()}</td>
+          <td>${Number(s.temperature_c || 25).toFixed(1)} °C / ${Number(s.humidity_rh || 60).toFixed(0)} %RH</td>
+          <td>${Number(s.percentile_5 || 0).toFixed(1)} / <strong>${Number(s.percentile_50 || 0).toFixed(1)}</strong> / ${Number(s.percentile_95 || 0).toFixed(1)} Mo</td>
+          <td>±${Number(s.std_shelf_life || 0).toFixed(1)} Mo</td>
+          <td style="white-space:nowrap;">${PharmaCore.escapeHtml(PharmaCore.formatTimestamp(s.created_at))}</td>
+        </tr>
+      `).join('');
+    }
+
+    async function runSimulation() {
+      syncLabels();
+      const res = await PharmaCore.apiFetch('/simulations/run', {
+        method: 'POST',
+        body: JSON.stringify({
+          drug_name: 'Formulation',
+          temperature_c: parseFloat(document.getElementById('sim-tmean-slider').value),
+          temp_std: parseFloat(document.getElementById('sim-tstd-slider').value),
+          humidity_rh: parseFloat(document.getElementById('sim-hmean-slider').value),
+          humid_std: parseFloat(document.getElementById('sim-hstd-slider').value),
+          n_monte_carlo: parseInt(document.getElementById('sim-iter-slider').value, 10),
+          simulation_type: 'Monte Carlo'
+        })
+      });
+      if (res.ok) {
+        applySimulation(await res.json());
+        await loadSimHistory();
+      }
+    }
+
+    document.addEventListener('DOMContentLoaded', async () => {
+      PharmaCore.initParticleCanvas();
+      if (!(await PharmaCore.requireAuth())) return;
+      PharmaCore.mountAppShell('simulation');
+      initSimChart();
+      syncLabels();
+
+      ['sim-iter-slider', 'sim-tmean-slider', 'sim-tstd-slider', 'sim-hmean-slider', 'sim-hstd-slider']
+        .forEach((id) => document.getElementById(id)?.addEventListener('input', syncLabels));
+      document.getElementById('run-sim-btn')?.addEventListener('click', runSimulation);
+
+      await Promise.allSettled([PharmaCore.checkApiHealth(), loadSimHistory()]);
+      const stateRes = await PharmaCore.apiFetch('/sync/state');
+      if (stateRes.ok) {
+        const st = await stateRes.json();
+        if (st.last_simulation) applySimulation(st.last_simulation);
+      }
+
+      PharmaCore.initRealtimeSync((msg) => {
+        if (msg.type === 'simulation_completed' && msg.payload) {
+          applySimulation(msg.payload);
+          loadSimHistory();
+          PharmaCore.showToast('New Monte Carlo simulation synced');
+        } else if (msg.type === 'sync_connected') {
+          loadSimHistory();
+        }
+      });
+    });
+  </script>
+</body>
+</html>

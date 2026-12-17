@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI Stability Predictor — PharmaTwin AI</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;700;800;900&family=Space+Mono:wght@400;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <link rel="stylesheet" href="style.css?v=5">
+</head>
+<body class="bg-deep auth-checking">
+  <div id="auth-verifying-banner" class="auth-verifying-banner">
+    <i class="fa-solid fa-shield-halved fa-beat"></i>
+    <span>VERIFYING CREDENTIALS...</span>
+  </div>
+  <canvas id="particle-canvas"></canvas>
+  <div class="cyber-grid"></div>
+  <div id="app-navbar-host"></div>
+
+  <main class="app-container page-enter">
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">AI STABILITY PREDICTOR</h1>
+        <p class="page-subtitle">Multi-Model ML Ensemble (LSTM · XGBoost · Bayesian NN · GRU) + Llama 3 Explainability</p>
+      </div>
+    </div>
+
+    <div class="predictions-layout">
+      <div class="glass-card form-card">
+        <div class="card-header">
+          <h3><i class="fa-solid fa-vial-circle-check accent-cyan"></i> FORMULATION PARAMETERS</h3>
+        </div>
+
+        <form id="prediction-form" class="pred-form">
+          <div class="form-row">
+            <div class="form-group flex-1">
+              <label for="drug-name">DRUG / ACTIVE INGREDIENT</label>
+              <select id="drug-name" class="form-control">
+                <option value="Ibuprofen">Ibuprofen (NSAID)</option>
+                <option value="Metformin">Metformin HCl (Antidiabetic)</option>
+                <option value="Amlodipine">Amlodipine Besylate (Antihypertensive)</option>
+                <option value="Atorvastatin">Atorvastatin Calcium (Statin)</option>
+                <option value="Paracetamol">Paracetamol / Acetaminophen</option>
+                <option value="Aspirin">Acetylsalicylic Acid (Aspirin)</option>
+                <option value="Omeprazole">Omeprazole (PPI)</option>
+                <option value="Amoxicillin">Amoxicillin (Antibiotic)</option>
+              </select>
+            </div>
+            <div class="form-group flex-1">
+              <label for="dosage-form">DOSAGE FORM</label>
+              <select id="dosage-form" class="form-control">
+                <option value="Tablet">Film-Coated Tablet</option>
+                <option value="Capsule">Hard Gelatin Capsule</option>
+                <option value="Extended Release">Extended Release Tablet</option>
+                <option value="Delayed Release">Delayed Release Tablet</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group flex-1">
+              <label>DRUG LOAD (%): <span id="pred-load-disp" class="val-highlight">40%</span></label>
+              <input type="range" id="drug-load" min="5" max="90" value="40" step="1">
+            </div>
+            <div class="form-group flex-1">
+              <label>STRENGTH (mg): <span id="pred-strength-disp" class="val-highlight">400 mg</span></label>
+              <input type="range" id="strength-mg" min="10" max="1000" value="400" step="10">
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group flex-1">
+              <label>TEMPERATURE (°C): <span id="pred-temp-disp" class="val-highlight">25 °C</span></label>
+              <input type="range" id="pred-temp" min="5" max="50" value="25" step="1">
+            </div>
+            <div class="form-group flex-1">
+              <label>HUMIDITY (%RH): <span id="pred-humid-disp" class="val-highlight">60 %RH</span></label>
+              <input type="range" id="pred-humidity" min="20" max="90" value="60" step="1">
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group flex-1">
+              <label for="packaging-type">PACKAGING TYPE</label>
+              <select id="packaging-type" class="form-control">
+                <option value="Blister">PVC/PVDC Aluminium Blister</option>
+                <option value="Alu-Alu">Alu-Alu Cold Formed Blister</option>
+                <option value="HDPE Bottle">HDPE Bottle with Desiccant</option>
+                <option value="Glass Bottle">Amber Glass Bottle</option>
+              </select>
+            </div>
+            <div class="form-group flex-1">
+              <label for="ich-zone">ICH CLIMATE ZONE</label>
+              <select id="ich-zone" class="form-control">
+                <option value="I">Zone I (21°C / 45% RH)</option>
+                <option value="II" selected>Zone II (25°C / 60% RH)</option>
+                <option value="III">Zone III (30°C / 35% RH)</option>
+                <option value="IVa">Zone IVa (30°C / 65% RH)</option>
+                <option value="IVb">Zone IVb (30°C / 75% RH)</option>
+              </select>
+            </div>
+          </div>
+
+          <button type="submit" class="btn btn-primary btn-block btn-lg" id="run-prediction-btn">
+            <i class="fa-solid fa-brain"></i> RUN ENSEMBLE + LLAMA 3 PREDICTION
+          </button>
+        </form>
+      </div>
+
+      <div class="glass-card result-card">
+        <div class="card-header">
+          <h3><i class="fa-solid fa-chart-pie accent-purple"></i> PREDICTION RESULTS &amp; EXPLANATION</h3>
+          <span class="badge badge-green" id="pred-status-badge">AI Ready</span>
+        </div>
+        <div class="pred-results-content" id="pred-results-box">
+          <div class="empty-state">
+            <i class="fa-solid fa-wand-magic-sparkles empty-icon"></i>
+            <h3>Ready to Predict</h3>
+            <p>Configure parameters on the left and click "RUN ENSEMBLE + LLAMA 3 PREDICTION".</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="glass-card full-width mt-4">
+      <div class="card-header">
+        <h3><i class="fa-solid fa-clock-rotate-left accent-cyan"></i> SYNCED PREDICTION HISTORY</h3>
+        <span class="badge badge-cyan" id="pred-history-count">0 Runs</span>
+      </div>
+      <div class="table-responsive">
+        <table class="cyber-table">
+          <thead>
+            <tr>
+              <th>PREDICTION ID</th>
+              <th>DRUG</th>
+              <th>FORM</th>
+              <th>SHELF LIFE</th>
+              <th>STABILITY</th>
+              <th>DEGRADATION RISK</th>
+              <th>CONFIDENCE</th>
+              <th>TIME</th>
+            </tr>
+          </thead>
+          <tbody id="pred-history-tbody">
+            <tr><td colspan="8" style="text-align:center;padding:2rem;color:var(--text-muted);">No predictions run yet.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+
+  <div id="floating-chat-host"></div>
+
+  <script src="core.js?v=6"></script>
+  <script>
+    function renderPrediction(result) {
+      document.getElementById('pred-status-badge').innerText = result.ai_provider || 'AI Complete';
+      const shelf = Number(result.shelf_life_months || 0).toFixed(1);
+      const lower = Number(result.shelf_life_lower || 0).toFixed(1);
+      const upper = Number(result.shelf_life_upper || 0).toFixed(1);
+      const stab = (Number(result.stability_score || 0) * 100).toFixed(0);
+      const risk = (Number(result.degradation_risk || 0) * 100).toFixed(0);
+      const conf = (Number(result.confidence || 0) * 100).toFixed(0);
+      const contrib = result.model_contributions || {};
+
+      document.getElementById('pred-results-box').innerHTML = `
+        <div class="kpi-grid">
+          <div class="kpi-card glow-cyan">
+            <span class="kpi-title">PREDICTED SHELF LIFE</span>
+            <div class="kpi-value cyan">${shelf} <span class="unit">Mo</span></div>
+            <div class="kpi-footer"><span>95% CI (${lower} – ${upper} M)</span></div>
+          </div>
+          <div class="kpi-card glow-green">
+            <span class="kpi-title">STABILITY INDEX</span>
+            <div class="kpi-value text-green">${stab}%</div>
+            <div class="kpi-footer"><span>Confidence: ${conf}%</span></div>
+          </div>
+          <div class="kpi-card glow-orange">
+            <span class="kpi-title">DEGRADATION RISK</span>
+            <div class="kpi-value orange">${risk}%</div>
+            <div class="kpi-footer"><span>${result.is_anomaly ? 'Anomaly Flagged' : 'Normal Pattern'}</span></div>
+          </div>
+        </div>
+        <div class="insight-card normal mt-4">
+          <h4><i class="fa-solid fa-robot accent-cyan"></i> ${PharmaCore.escapeHtml(result.ai_provider || 'AI Ensemble')} Explanation</h4>
+          <p>${PharmaCore.formatMarkdown(result.explanation || '')}</p>
+          ${Object.keys(contrib).length ? `<p style="margin-top:0.6rem;font-size:0.8rem;color:var(--text-secondary);">LSTM: <strong>${contrib.lstm}M</strong> · XGBoost: <strong>${contrib.xgboost}M</strong> · Bayesian NN: <strong>${contrib.bayesian}M</strong> · GRU: <strong>${contrib.gru}M</strong></p>` : ''}
+        </div>
+      `;
+    }
+
+    async function loadHistory() {
+      const res = await PharmaCore.apiFetch('/predictions/');
+      if (!res.ok) return;
+      const rows = await res.json();
+      document.getElementById('pred-history-count').innerText = `${rows.length} Runs`;
+      const tbody = document.getElementById('pred-history-tbody');
+      if (!rows.length) {
+        tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:2rem;color:var(--text-muted);">No predictions run yet.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = rows.map((p) => `
+        <tr>
+          <td><strong class="text-cyan">${PharmaCore.escapeHtml(String(p.id).slice(0, 8).toUpperCase())}</strong></td>
+          <td>${PharmaCore.escapeHtml(p.drug_name)}</td>
+          <td>${PharmaCore.escapeHtml(p.dosage_form || 'Tablet')}</td>
+          <td><strong>${Number(p.shelf_life_months).toFixed(1)} Mo</strong></td>
+          <td><strong class="text-green">${(Number(p.stability_score) * 100).toFixed(0)}%</strong></td>
+          <td>${(Number(p.degradation_risk) * 100).toFixed(0)}%</td>
+          <td>${(Number(p.confidence) * 100).toFixed(0)}%</td>
+          <td style="white-space:nowrap;">${PharmaCore.escapeHtml(PharmaCore.formatTimestamp(p.created_at))}</td>
+        </tr>
+      `).join('');
+    }
+
+    document.addEventListener('DOMContentLoaded', async () => {
+      PharmaCore.initParticleCanvas();
+      if (!(await PharmaCore.requireAuth())) return;
+      PharmaCore.mountAppShell('predictions');
+
+      const loadSlider = document.getElementById('drug-load');
+      const strengthSlider = document.getElementById('strength-mg');
+      const tempSlider = document.getElementById('pred-temp');
+      const humidSlider = document.getElementById('pred-humidity');
+      loadSlider.addEventListener('input', () => (document.getElementById('pred-load-disp').innerText = `${loadSlider.value}%`));
+      strengthSlider.addEventListener('input', () => (document.getElementById('pred-strength-disp').innerText = `${strengthSlider.value} mg`));
+      tempSlider.addEventListener('input', () => (document.getElementById('pred-temp-disp').innerText = `${tempSlider.value} °C`));
+      humidSlider.addEventListener('input', () => (document.getElementById('pred-humid-disp').innerText = `${humidSlider.value} %RH`));
+
+      document.getElementById('prediction-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const btn = document.getElementById('run-prediction-btn');
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> RUNNING ENSEMBLE + LLAMA 3...';
+        document.getElementById('pred-status-badge').innerText = 'Running AI...';
+
+        try {
+          const res = await PharmaCore.apiFetch('/predictions/', {
+            method: 'POST',
+            body: JSON.stringify({
+              drug_name: document.getElementById('drug-name').value,
+              dosage_form: document.getElementById('dosage-form').value,
+              drug_load_percent: parseFloat(loadSlider.value),
+              strength_mg: parseFloat(strengthSlider.value),
+              temperature_c: parseFloat(tempSlider.value),
+              humidity_rh: parseFloat(humidSlider.value),
+              ph_level: 7.0,
+              packaging_type: document.getElementById('packaging-type').value,
+              ich_zone: document.getElementById('ich-zone').value,
+            }),
+          });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          renderPrediction(await res.json());
+          await loadHistory();
+        } catch (err) {
+          document.getElementById('pred-status-badge').innerText = 'Error';
+          document.getElementById('pred-results-box').innerHTML = `<div class="insight-card warning"><h4>Prediction Failed</h4><p>${PharmaCore.escapeHtml(err.message)}</p></div>`;
+        } finally {
+          btn.disabled = false;
+          btn.innerHTML = '<i class="fa-solid fa-brain"></i> RUN ENSEMBLE + LLAMA 3 PREDICTION';
+        }
+      });
+
+      await Promise.allSettled([PharmaCore.checkApiHealth(), loadHistory()]);
+      PharmaCore.initRealtimeSync((msg) => {
+        if (msg.type === 'prediction_created' && msg.payload) {
+          renderPrediction(msg.payload);
+          loadHistory();
+          PharmaCore.showToast('New prediction synced in real time');
+        } else if (msg.type === 'sync_connected') {
+          loadHistory();
+        }
+      });
+    });
+  </script>
+</body>
+</html>

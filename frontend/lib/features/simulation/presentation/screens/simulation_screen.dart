@@ -1,24 +1,29 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'dart:math' as math;
+import '../../../../core/network/realtime_sync_service.dart';
+import '../../../../core/providers/auth_provider.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../shared/widgets/glass_card.dart';
 import '../../../../shared/widgets/particle_background.dart';
 
-class SimulationScreen extends StatefulWidget {
+class SimulationScreen extends ConsumerStatefulWidget {
   const SimulationScreen({super.key});
 
   @override
-  State<SimulationScreen> createState() => _SimulationScreenState();
+  ConsumerState<SimulationScreen> createState() => _SimulationScreenState();
 }
 
-class _SimulationScreenState extends State<SimulationScreen>
+class _SimulationScreenState extends ConsumerState<SimulationScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
   bool _isRunning = false;
   double _progress = 0.0;
   bool _hasResults = false;
+  StreamSubscription<Map<String, dynamic>>? _syncSub;
 
   // Parameters
   double _tempMean = 25.0;
@@ -33,42 +38,127 @@ class _SimulationScreenState extends State<SimulationScreen>
   double _stdShelfLife = 0;
   double _p5 = 0, _p50 = 0, _p95 = 0;
   List<double> _histogramData = [];
+  List<Map<String, dynamic>> _simHistory = [];
 
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 3, vsync: this);
+    final lastSim = ref.read(realtimeSyncProvider).lastSimulation;
+    if (lastSim != null) {
+      _applyBackendSimulation(lastSim, triggerSetState: false);
+    }
+    _loadSimHistory();
+    _syncSub = ref.read(realtimeSyncProvider.notifier).events.listen((event) {
+      final type = event['type']?.toString() ?? '';
+      if (type == 'simulation_completed' &&
+          event['payload'] is Map &&
+          mounted) {
+        _applyBackendSimulation(
+          Map<String, dynamic>.from(event['payload'] as Map),
+        );
+        _loadSimHistory();
+      } else if (type == 'sync_connected' && mounted) {
+        _loadSimHistory();
+      }
+    });
+  }
+
+  Future<void> _loadSimHistory() async {
+    try {
+      final resp = await ref.read(apiClientProvider).get('/simulations/history');
+      if (resp.data is List && mounted) {
+        setState(() {
+          _simHistory = List<dynamic>.from(resp.data as List)
+              .map((e) => Map<String, dynamic>.from(e as Map))
+              .toList();
+        });
+      }
+    } catch (_) {}
   }
 
   @override
   void dispose() {
+    _syncSub?.cancel();
     _tabController.dispose();
     super.dispose();
+  }
+
+  void _applyBackendSimulation(Map<String, dynamic> sim,
+      {bool triggerSetState = true}) {
+    final hist = sim['histogram'] is Map
+        ? Map<String, dynamic>.from(sim['histogram'] as Map)
+        : <String, dynamic>{};
+    final rawCounts = (hist['counts'] as List<dynamic>? ?? [])
+        .map((e) => (e as num).toDouble())
+        .toList();
+
+    final apply = () {
+      _meanShelfLife = ((sim['mean_shelf_life'] ?? 18.4) as num).toDouble();
+      _stdShelfLife = ((sim['std_shelf_life'] ?? 2.1) as num).toDouble();
+      _p5 = ((sim['percentile_5'] ?? 14.2) as num).toDouble();
+      _p50 = ((sim['percentile_50'] ?? 18.4) as num).toDouble();
+      _p95 = ((sim['percentile_95'] ?? 22.8) as num).toDouble();
+      _nSimulations = ((sim['n_simulations'] ?? _nSimulations) as num).toInt();
+      _simulationType = sim['simulation_type']?.toString() ?? _simulationType;
+      if (rawCounts.isNotEmpty) {
+        _histogramData = rawCounts;
+      }
+      _hasResults = true;
+      _isRunning = false;
+      _progress = 1.0;
+    };
+
+    if (triggerSetState && mounted) {
+      setState(apply);
+    } else {
+      apply();
+    }
   }
 
   Future<void> _runSimulation() async {
     setState(() {
       _isRunning = true;
-      _progress = 0.0;
+      _progress = 0.2;
       _hasResults = false;
     });
 
-    // Simulate progress
-    for (int i = 0; i <= 100; i += 5) {
-      await Future.delayed(const Duration(milliseconds: 60));
+    try {
+      final resp = await ref.read(apiClientProvider).post(
+        '/simulations/run',
+        data: {
+          'drug_name': 'Ibuprofen',
+          'temperature_c': _tempMean,
+          'temp_std': _tempStd,
+          'humidity_rh': _humidMean,
+          'humid_std': _humidStd,
+          'n_monte_carlo': _nSimulations,
+          'simulation_type': _simulationType,
+        },
+      );
+      if (resp.data is Map && mounted) {
+        _applyBackendSimulation(Map<String, dynamic>.from(resp.data as Map));
+        _loadSimHistory();
+        _tabController.animateTo(1);
+        return;
+      }
+    } catch (_) {}
+
+    // Fallback local calculation if backend unavailable
+    for (int i = 25; i <= 100; i += 25) {
+      await Future.delayed(const Duration(milliseconds: 50));
       if (mounted) setState(() => _progress = i / 100.0);
     }
 
-    // Generate Monte Carlo results
     final rng = math.Random(42);
     final results = <double>[];
     for (int i = 0; i < _nSimulations; i++) {
       final temp = _tempMean + rng.nextGaussian() * _tempStd;
       final humid = _humidMean + rng.nextGaussian() * _humidStd;
-      final Ea = 80000.0;
-      const R = 8.314;
-      const T_ref = 298.15;
-      final arr = math.exp(Ea / R * (1 / T_ref - 1 / (temp + 273.15)));
+      const ea = 80000.0;
+      const r = 8.314;
+      const tRef = 298.15;
+      final arr = math.exp(ea / r * (1 / tRef - 1 / (temp + 273.15)));
       final rate = 0.012 * arr * (1 + (humid - 40) * 0.003);
       final shelf = -math.log(0.90) / rate * 12;
       results.add(shelf.clamp(0, 48));
@@ -84,7 +174,6 @@ class _SimulationScreenState extends State<SimulationScreen>
     _p50 = results[(n * 0.50).toInt()];
     _p95 = results[(n * 0.95).toInt()];
 
-    // Build histogram (20 bins, 6–36 months)
     _histogramData = List.generate(20, (i) {
       final lo = 6.0 + i * 1.5;
       final hi = lo + 1.5;
@@ -461,6 +550,13 @@ class _SimulationScreenState extends State<SimulationScreen>
                 color: AppTheme.textMuted,
               ),
             ),
+            if (_simHistory.isNotEmpty) ...[
+              const SizedBox(height: 24),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: _buildSimHistoryCard(),
+              ),
+            ],
           ],
         ),
       );
@@ -657,21 +753,26 @@ class _SimulationScreenState extends State<SimulationScreen>
                 const SizedBox(height: 16),
                 _RiskRow(
                   label: 'Probability shelf life < 12 months',
-                  probability:
-                      _histogramData.take(4).reduce((a, b) => a + b) /
+                  probability: _histogramData.isEmpty ||
+                          _histogramData.reduce((a, b) => a + b) == 0
+                      ? 0.0
+                      : _histogramData.take(4).reduce((a, b) => a + b) /
                           _histogramData.reduce((a, b) => a + b),
                   color: AppTheme.neonRed,
                 ),
                 _RiskRow(
                   label: 'Probability shelf life > 18 months',
-                  probability:
-                      _histogramData.skip(8).reduce((a, b) => a + b) /
+                  probability: _histogramData.isEmpty ||
+                          _histogramData.reduce((a, b) => a + b) == 0
+                      ? 0.0
+                      : _histogramData.skip(8).reduce((a, b) => a + b) /
                           _histogramData.reduce((a, b) => a + b),
                   color: AppTheme.neonGreen,
                 ),
                 _RiskRow(
                   label: 'Coefficient of variation (CV)',
-                  probability: _stdShelfLife / _meanShelfLife,
+                  probability:
+                      _meanShelfLife == 0 ? 0.0 : _stdShelfLife / _meanShelfLife,
                   color: AppTheme.neonCyan,
                   isPercentage: true,
                 ),
@@ -679,7 +780,100 @@ class _SimulationScreenState extends State<SimulationScreen>
             ),
           ).animate().fadeIn(delay: 300.ms),
 
+          const SizedBox(height: 16),
+          _buildSimHistoryCard(),
+
           const SizedBox(height: 100),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSimHistoryCard() {
+    return GlassCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const _SimSectionHeader(
+                title: 'SYNCED SIMULATION HISTORY',
+                icon: Icons.history,
+                color: AppTheme.neonCyan,
+              ),
+              Text(
+                '${_simHistory.length} RUNS',
+                style: const TextStyle(
+                  fontFamily: 'SpaceMono',
+                  fontSize: 10,
+                  color: AppTheme.neonCyan,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (_simHistory.isEmpty)
+            const Text(
+              'No simulation runs recorded yet.',
+              style: TextStyle(
+                fontFamily: 'SpaceMono',
+                fontSize: 11,
+                color: AppTheme.textMuted,
+              ),
+            )
+          else
+            ..._simHistory.take(8).map((s) {
+              final iters = (s['n_simulations'] as num?)?.toInt() ?? 0;
+              final p50 = ((s['percentile_50'] ?? 0) as num).toStringAsFixed(1);
+              final temp = ((s['temperature_c'] ?? 25) as num).toStringAsFixed(0);
+              final hum = ((s['humidity_rh'] ?? 60) as num).toStringAsFixed(0);
+              return Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(8),
+                  color: AppTheme.bgSurface,
+                  border: Border.all(color: AppTheme.borderSubtle),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${s['drug_name'] ?? 'Formulation'} · $iters runs',
+                          style: const TextStyle(
+                            fontFamily: 'Orbitron',
+                            fontSize: 11,
+                            color: AppTheme.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '$temp°C / $hum%RH',
+                          style: const TextStyle(
+                            fontFamily: 'SpaceMono',
+                            fontSize: 10,
+                            color: AppTheme.textMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                    Text(
+                      'P50 ${p50}M',
+                      style: const TextStyle(
+                        fontFamily: 'Orbitron',
+                        fontSize: 12,
+                        color: AppTheme.neonCyan,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }),
         ],
       ),
     );

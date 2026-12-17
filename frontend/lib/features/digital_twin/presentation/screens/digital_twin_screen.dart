@@ -1,29 +1,33 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'dart:math' as math;
+import '../../../../core/network/realtime_sync_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../shared/widgets/glass_card.dart';
 import '../../../../shared/widgets/particle_background.dart';
 
-class DigitalTwinScreen extends StatefulWidget {
+class DigitalTwinScreen extends ConsumerStatefulWidget {
   const DigitalTwinScreen({super.key});
 
   @override
-  State<DigitalTwinScreen> createState() => _DigitalTwinScreenState();
+  ConsumerState<DigitalTwinScreen> createState() => _DigitalTwinScreenState();
 }
 
-class _DigitalTwinScreenState extends State<DigitalTwinScreen>
+class _DigitalTwinScreenState extends ConsumerState<DigitalTwinScreen>
     with TickerProviderStateMixin {
   late AnimationController _rotateController;
   late AnimationController _pulseController;
   late AnimationController _scanController;
 
   double _temperature = 25.0;
-  double _humidity = 40.0;
+  double _humidity = 60.0;
   double _timeMonths = 0.0;
   String _selectedForm = 'Tablet';
   bool _isSimulating = false;
-  double _simulationProgress = 0.0;
+  StreamSubscription<Map<String, dynamic>>? _syncSub;
+  Timer? _syncDebounce;
 
   @override
   void initState() {
@@ -42,10 +46,71 @@ class _DigitalTwinScreenState extends State<DigitalTwinScreen>
       vsync: this,
       duration: const Duration(seconds: 3),
     )..repeat();
+
+    final currentTwin = ref.read(realtimeSyncProvider).twinState;
+    _applyTwinState(currentTwin, triggerSetState: false);
+
+    _syncSub = ref.read(realtimeSyncProvider.notifier).events.listen((event) {
+      if ((event['type'] == 'twin_state_updated' ||
+              event['type'] == 'sync_connected') &&
+          mounted) {
+        final payload = event['payload'];
+        final twin = event['type'] == 'sync_connected' && payload is Map
+            ? payload['twin_state']
+            : payload;
+        if (twin is Map) {
+          _applyTwinState(Map<String, dynamic>.from(twin));
+        }
+      }
+    });
+  }
+
+  void _applyTwinState(Map<String, dynamic> twin,
+      {bool triggerSetState = true}) {
+    final t = ((twin['temperature_c'] ?? _temperature) as num)
+        .toDouble()
+        .clamp(5.0, 60.0);
+    final h = ((twin['humidity_rh'] ?? _humidity) as num)
+        .toDouble()
+        .clamp(0.0, 95.0);
+    final m = ((twin['time_months'] ?? _timeMonths) as num)
+        .toDouble()
+        .clamp(0.0, 36.0);
+    final f = twin['dosage_form']?.toString() ?? _selectedForm;
+    final allowedForms = ['Tablet', 'Capsule', 'Coated Tab'];
+    final resolvedForm = allowedForms.contains(f) ? f : 'Tablet';
+
+    if (triggerSetState && mounted) {
+      setState(() {
+        _temperature = t;
+        _humidity = h;
+        _timeMonths = m;
+        _selectedForm = resolvedForm;
+      });
+    } else {
+      _temperature = t;
+      _humidity = h;
+      _timeMonths = m;
+      _selectedForm = resolvedForm;
+    }
+  }
+
+  void _pushTwinSync() {
+    _syncDebounce?.cancel();
+    _syncDebounce = Timer(const Duration(milliseconds: 90), () {
+      ref.read(realtimeSyncProvider.notifier).sendTwinUpdate({
+        'dosage_form': _selectedForm,
+        'temperature_c': _temperature,
+        'humidity_rh': _humidity,
+        'time_months': _timeMonths,
+      });
+    });
   }
 
   @override
   void dispose() {
+    _syncDebounce?.cancel();
+    _syncSub?.cancel();
     _rotateController.dispose();
     _pulseController.dispose();
     _scanController.dispose();
@@ -154,7 +219,10 @@ class _DigitalTwinScreenState extends State<DigitalTwinScreen>
               items: ['Tablet', 'Capsule', 'Coated Tab']
                   .map((e) => DropdownMenuItem(value: e, child: Text(e)))
                   .toList(),
-              onChanged: (v) => setState(() => _selectedForm = v!),
+              onChanged: (v) {
+                setState(() => _selectedForm = v!);
+                _pushTwinSync();
+              },
             ),
           ),
         ],
@@ -322,10 +390,10 @@ class _DigitalTwinScreenState extends State<DigitalTwinScreen>
                   ),
                 ),
                 const SizedBox(height: 12),
-                _PropertyRow('MW', '206.28 Da'),
-                _PropertyRow('pKa', '4.91'),
-                _PropertyRow('LogP', '3.97'),
-                _PropertyRow('BCS', 'Class II'),
+                const _PropertyRow('MW', '--'),
+                const _PropertyRow('pKa', '--'),
+                const _PropertyRow('LogP', '--'),
+                const _PropertyRow('BCS', '--'),
               ],
             ),
           ),
@@ -347,9 +415,9 @@ class _DigitalTwinScreenState extends State<DigitalTwinScreen>
                 ),
                 const SizedBox(height: 12),
                 _PropertyRow('Drug Load', '${_drugLoad.toStringAsFixed(0)}%'),
-                _PropertyRow('Hardness', '8.2 N'),
-                _PropertyRow('Friability', '0.3%'),
-                _PropertyRow('Disint.', '4.2 min'),
+                const _PropertyRow('Hardness', '--'),
+                const _PropertyRow('Friability', '--'),
+                const _PropertyRow('Disint.', '--'),
               ],
             ),
           ),
@@ -392,7 +460,10 @@ class _DigitalTwinScreenState extends State<DigitalTwinScreen>
             max: 60,
             unit: '°C',
             color: AppTheme.neonRed,
-            onChanged: (v) => setState(() => _temperature = v),
+            onChanged: (v) {
+              setState(() => _temperature = v);
+              _pushTwinSync();
+            },
           ),
 
           const SizedBox(height: 16),
@@ -405,7 +476,10 @@ class _DigitalTwinScreenState extends State<DigitalTwinScreen>
             max: 95,
             unit: '%',
             color: AppTheme.neonBlue,
-            onChanged: (v) => setState(() => _humidity = v),
+            onChanged: (v) {
+              setState(() => _humidity = v);
+              _pushTwinSync();
+            },
           ),
 
           const SizedBox(height: 16),
@@ -429,30 +503,39 @@ class _DigitalTwinScreenState extends State<DigitalTwinScreen>
                   label: 'Zone I',
                   temp: '21°C',
                   rh: '45%',
-                  onTap: () => setState(() {
-                    _temperature = 21;
-                    _humidity = 45;
-                  }),
+                  onTap: () {
+                    setState(() {
+                      _temperature = 21;
+                      _humidity = 45;
+                    });
+                    _pushTwinSync();
+                  },
                 ),
                 const SizedBox(width: 8),
                 _IchPresetChip(
                   label: 'Zone II',
                   temp: '25°C',
                   rh: '60%',
-                  onTap: () => setState(() {
-                    _temperature = 25;
-                    _humidity = 60;
-                  }),
+                  onTap: () {
+                    setState(() {
+                      _temperature = 25;
+                      _humidity = 60;
+                    });
+                    _pushTwinSync();
+                  },
                 ),
                 const SizedBox(width: 8),
                 _IchPresetChip(
                   label: 'Zone IVa',
                   temp: '30°C',
                   rh: '65%',
-                  onTap: () => setState(() {
-                    _temperature = 30;
-                    _humidity = 65;
-                  }),
+                  onTap: () {
+                    setState(() {
+                      _temperature = 30;
+                      _humidity = 65;
+                    });
+                    _pushTwinSync();
+                  },
                 ),
                 const SizedBox(width: 8),
                 _IchPresetChip(
@@ -460,10 +543,13 @@ class _DigitalTwinScreenState extends State<DigitalTwinScreen>
                   temp: '40°C',
                   rh: '75%',
                   color: AppTheme.neonOrange,
-                  onTap: () => setState(() {
-                    _temperature = 40;
-                    _humidity = 75;
-                  }),
+                  onTap: () {
+                    setState(() {
+                      _temperature = 40;
+                      _humidity = 75;
+                    });
+                    _pushTwinSync();
+                  },
                 ),
               ],
             ),
@@ -511,7 +597,10 @@ class _DigitalTwinScreenState extends State<DigitalTwinScreen>
             max: 36,
             unit: ' months',
             color: AppTheme.neonPurple,
-            onChanged: (v) => setState(() => _timeMonths = v),
+            onChanged: (v) {
+              setState(() => _timeMonths = v);
+              _pushTwinSync();
+            },
           ),
         ],
       ),

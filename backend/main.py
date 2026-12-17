@@ -1,4 +1,4 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 import logging
@@ -59,6 +59,16 @@ website_path = os.path.join(os.path.dirname(__file__), "..", "website")
 if not os.path.exists(website_path):
     website_path = os.path.join(os.path.dirname(__file__), "website")
 
+
+@app.middleware("http")
+async def add_web_no_cache_headers(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith("/web"):
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+        response.headers["Pragma"] = "no-cache"
+    return response
+
+
 if os.path.exists(website_path):
     app.mount("/web", StaticFiles(directory=website_path, html=True), name="website")
 
@@ -78,8 +88,15 @@ async def root():
 
 @app.get("/health")
 async def health_check():
+    from app.core.database import get_db_mode
+    from app.core.realtime import realtime_manager
+    from app.services.llama_service import llama_service
+
+    llama_status = await llama_service.check_status()
     return {
         "status": "healthy",
         "ai_models": "loaded",
-        "database": "mongodb",
+        "llama": llama_status,
+        "database": get_db_mode(),
+        "connected_clients": realtime_manager.client_counts,
     }

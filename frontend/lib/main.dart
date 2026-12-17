@@ -9,7 +9,7 @@ import 'core/router/app_router.dart';
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Lock to portrait mode for mobile
+  // Lock orientations for mobile
   await SystemChrome.setPreferredOrientations([
     DeviceOrientation.portraitUp,
     DeviceOrientation.landscapeLeft,
@@ -26,8 +26,12 @@ void main() async {
     ),
   );
 
-  // Initialize Firebase
-  await Firebase.initializeApp();
+  // Initialize Firebase safely (allows desktop/test fallback)
+  try {
+    await Firebase.initializeApp();
+  } catch (e) {
+    debugPrint('Firebase init skipped/fallback: $e');
+  }
 
   // Initialize service locator
   await setupServiceLocator();

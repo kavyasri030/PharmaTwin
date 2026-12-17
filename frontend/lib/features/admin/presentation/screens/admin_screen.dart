@@ -1,16 +1,126 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../../core/theme/app_theme.dart';
+import '../../../../core/network/realtime_sync_service.dart';
 import '../../../../core/providers/auth_provider.dart';
+import '../../../../core/theme/app_theme.dart';
 import '../../../../shared/widgets/glass_card.dart';
 import '../../../../shared/widgets/particle_background.dart';
 
-class AdminScreen extends ConsumerWidget {
+class AdminScreen extends ConsumerStatefulWidget {
   const AdminScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<AdminScreen> createState() => _AdminScreenState();
+}
+
+class _AdminScreenState extends ConsumerState<AdminScreen> {
+  Map<String, dynamic> _stats = {};
+  bool _isRetraining = false;
+  StreamSubscription<Map<String, dynamic>>? _syncSub;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadStats();
+    _syncSub = ref.read(realtimeSyncProvider.notifier).events.listen((event) {
+      if (mounted) _loadStats();
+    });
+  }
+
+  @override
+  void dispose() {
+    _syncSub?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _loadStats() async {
+    try {
+      final resp = await ref.read(apiClientProvider).get('/admin/stats');
+      if (resp.data is Map && mounted) {
+        setState(() {
+          _stats = Map<String, dynamic>.from(resp.data as Map);
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _retrainAll() async {
+    setState(() => _isRetraining = true);
+    try {
+      await ref.read(apiClientProvider).post('/admin/ai/retrain');
+      await _loadStats();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Llama 3 & AI Ensemble calibrated across Web + App'),
+            backgroundColor: AppTheme.neonGreen,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Retrain failed: $e'),
+            backgroundColor: AppTheme.neonRed,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isRetraining = false);
+    }
+  }
+
+  Future<void> _showServerConfigDialog() async {
+    final client = ref.read(apiClientProvider);
+    final controller = TextEditingController(text: client.activeBaseUrl);
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppTheme.bgCard,
+        title: const Text('BACKEND SERVER URL',
+            style: TextStyle(
+                fontFamily: 'Orbitron',
+                fontSize: 13,
+                color: AppTheme.neonCyan)),
+        content: TextField(
+          controller: controller,
+          style: const TextStyle(
+              fontFamily: 'SpaceMono', fontSize: 12, color: Colors.white),
+          decoration: const InputDecoration(
+            hintText: 'http://192.168.1.10:8000/api/v1',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('CANCEL'),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              await client.setCustomBaseUrl(controller.text);
+              await ref.read(realtimeSyncProvider.notifier).reconnect();
+              await _loadStats();
+              if (ctx.mounted) Navigator.pop(ctx);
+            },
+            child: const Text('SAVE & SYNC'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final syncState = ref.watch(realtimeSyncProvider);
+    final llamaInfo = _stats['llama_status'] is Map
+        ? Map<String, dynamic>.from(_stats['llama_status'] as Map)
+        : syncState.llamaStatus;
+    final llamaOnline = llamaInfo['available'] == true;
+    final dbMode = _stats['db_mode']?.toString() ?? syncState.dbMode;
+
     return Scaffold(
       backgroundColor: AppTheme.bgDeep,
       body: Stack(
@@ -20,10 +130,12 @@ class AdminScreen extends ConsumerWidget {
             child: CustomScrollView(
               slivers: [
                 SliverToBoxAdapter(child: _buildHeader(context)),
-                SliverToBoxAdapter(child: _buildSystemStatus()),
-                SliverToBoxAdapter(child: _buildAiModels()),
+                SliverToBoxAdapter(
+                    child: _buildSystemStatus(
+                        syncState, llamaOnline, dbMode)),
+                SliverToBoxAdapter(child: _buildAiModels(llamaOnline)),
                 SliverToBoxAdapter(child: _buildUserManagement()),
-                SliverToBoxAdapter(child: _buildDangerZone(context, ref)),
+                SliverToBoxAdapter(child: _buildDangerZone(context)),
                 const SliverPadding(padding: EdgeInsets.only(bottom: 100)),
               ],
             ),
@@ -50,7 +162,7 @@ class AdminScreen extends ConsumerWidget {
                     ).createShader(const Rect.fromLTWH(0, 0, 200, 30)),
                 ),
               ),
-              const Text('SYSTEM MANAGEMENT · ENTERPRISE',
+              const Text('SYSTEM MANAGEMENT · REAL-TIME SYNC',
                   style: TextStyle(
                     fontFamily: 'SpaceMono',
                     fontSize: 9,
@@ -61,12 +173,12 @@ class AdminScreen extends ConsumerWidget {
           ),
           const Spacer(),
           Container(
-            padding:
-                const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(6),
-              color: AppTheme.neonRed.withOpacity(0.1),
-              border: Border.all(color: AppTheme.neonRed.withOpacity(0.4)),
+              color: AppTheme.neonRed.withValues(alpha: 0.1),
+              border: Border.all(
+                  color: AppTheme.neonRed.withValues(alpha: 0.4)),
             ),
             child: const Text('ADMIN',
                 style: TextStyle(
@@ -81,11 +193,12 @@ class AdminScreen extends ConsumerWidget {
     ).animate().fadeIn().slideY(begin: -0.2);
   }
 
-  Widget _buildSystemStatus() {
+  Widget _buildSystemStatus(
+      SyncState syncState, bool llamaOnline, String dbMode) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: GlassCard(
-        borderColor: AppTheme.neonGreen.withOpacity(0.3),
+        borderColor: AppTheme.neonGreen.withValues(alpha: 0.3),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -104,31 +217,46 @@ class AdminScreen extends ConsumerWidget {
               ],
             ),
             const SizedBox(height: 16),
-            _StatusRow('API Server', 'ONLINE', AppTheme.neonGreen),
-            _StatusRow('PostgreSQL', 'CONNECTED', AppTheme.neonGreen),
-            _StatusRow('Redis Cache', 'ACTIVE', AppTheme.neonGreen),
-            _StatusRow('Firebase Auth', 'OPERATIONAL', AppTheme.neonGreen),
-            _StatusRow('AI Models', 'ALL LOADED', AppTheme.neonCyan),
-            _StatusRow('Background Jobs', 'RUNNING', AppTheme.neonCyan),
+            _StatusRow(
+                'Llama 3 (Ollama)',
+                llamaOnline ? 'ONLINE' : 'STANDBY',
+                llamaOnline ? AppTheme.neonGreen : AppTheme.neonYellow),
+            _StatusRow(
+                'Database',
+                dbMode == 'mongodb' ? 'MONGODB ATLAS' : 'LOCAL SYNC DB',
+                AppTheme.neonGreen),
+            _StatusRow(
+                'WebSocket Sync',
+                syncState.isConnected
+                    ? 'LIVE (${syncState.clients['total'] ?? 1})'
+                    : 'RECONNECTING',
+                syncState.isConnected ? AppTheme.neonCyan : AppTheme.neonOrange),
+            const _StatusRow(
+                'ML Ensemble', 'ALL 5 LOADED', AppTheme.neonCyan),
           ],
         ),
       ),
     ).animate().fadeIn(delay: 100.ms);
   }
 
-  Widget _buildAiModels() {
+  Widget _buildAiModels(bool llamaOnline) {
     final models = [
-      ('LSTM', 'Stability Forecasting', 0.943, '2024-01-15', AppTheme.neonCyan),
-      ('XGBoost', 'Degradation Prediction', 0.927, '2024-01-15', AppTheme.neonBlue),
-      ('Bayesian NN', 'Uncertainty Quantification', 0.935, '2024-01-14', AppTheme.neonPurple),
-      ('GRU', 'Time-Series Forecasting', 0.918, '2024-01-14', AppTheme.neonGreen),
-      ('Autoencoder', 'Anomaly Detection', 0.961, '2024-01-13', AppTheme.neonOrange),
+      (
+        'Llama 3',
+        llamaOnline ? 'Ollama LLM Reasoning (Online)' : 'Ollama LLM (Standby)',
+        llamaOnline ? 'Active' : 'Standby',
+        AppTheme.neonPurple
+      ),
+      ('LSTM', 'Stability Forecasting', 'Active', AppTheme.neonCyan),
+      ('XGBoost', 'Degradation Prediction', 'Active', AppTheme.neonBlue),
+      ('Bayesian NN', 'Uncertainty Quantification', 'Active', AppTheme.neonPurple),
+      ('GRU', 'Time-Series Forecasting', 'Active', AppTheme.neonGreen),
     ];
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
       child: GlassCard(
-        borderColor: AppTheme.neonBlue.withOpacity(0.3),
+        borderColor: AppTheme.neonBlue.withValues(alpha: 0.3),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -140,7 +268,7 @@ class AdminScreen extends ConsumerWidget {
                     Icon(Icons.psychology_outlined,
                         color: AppTheme.neonBlue, size: 16),
                     SizedBox(width: 8),
-                    Text('AI MODEL METRICS',
+                    Text('AI MODELS',
                         style: TextStyle(
                           fontFamily: 'Orbitron',
                           fontSize: 12,
@@ -150,9 +278,9 @@ class AdminScreen extends ConsumerWidget {
                   ],
                 ),
                 TextButton(
-                  onPressed: () {},
-                  child: const Text('RETRAIN ALL',
-                      style: TextStyle(
+                  onPressed: _isRetraining ? null : _retrainAll,
+                  child: Text(_isRetraining ? 'CALIBRATING...' : 'RETRAIN ALL',
+                      style: const TextStyle(
                         fontFamily: 'Orbitron',
                         fontSize: 10,
                         color: AppTheme.neonRed,
@@ -165,9 +293,8 @@ class AdminScreen extends ConsumerWidget {
             ...models.map((m) => _ModelRow(
                   name: m.$1,
                   purpose: m.$2,
-                  r2: m.$3,
-                  trained: m.$4,
-                  color: m.$5,
+                  status: m.$3,
+                  color: m.$4,
                 )),
           ],
         ),
@@ -176,10 +303,15 @@ class AdminScreen extends ConsumerWidget {
   }
 
   Widget _buildUserManagement() {
+    final users = '${_stats['total_users'] ?? 0}';
+    final preds = '${_stats['total_predictions'] ?? 0}';
+    final batches = '${_stats['total_batches'] ?? 0}';
+    final reports = '${_stats['total_reports'] ?? 0}';
+
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
       child: GlassCard(
-        borderColor: AppTheme.neonCyan.withOpacity(0.2),
+        borderColor: AppTheme.neonCyan.withValues(alpha: 0.2),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -188,7 +320,7 @@ class AdminScreen extends ConsumerWidget {
                 Icon(Icons.people_outline,
                     color: AppTheme.neonCyan, size: 16),
                 SizedBox(width: 8),
-                Text('USER STATISTICS',
+                Text('WORKSPACE TELEMETRY',
                     style: TextStyle(
                       fontFamily: 'Orbitron',
                       fontSize: 12,
@@ -201,21 +333,10 @@ class AdminScreen extends ConsumerWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceAround,
               children: [
-                _StatBlock('24', 'TOTAL\nUSERS', AppTheme.neonCyan),
-                _StatBlock('18', 'RESEARCHERS', AppTheme.neonBlue),
-                _StatBlock('4', 'ADMINS', AppTheme.neonPurple),
-                _StatBlock('2', 'GUESTS', AppTheme.textMuted),
-              ],
-            ),
-            const SizedBox(height: 16),
-            const Divider(color: AppTheme.borderSubtle),
-            const SizedBox(height: 12),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
-              children: [
-                _StatBlock('156', 'PREDICTIONS\nTHIS MONTH', AppTheme.neonGreen),
-                _StatBlock('43', 'BATCHES\nCREATED', AppTheme.neonCyan),
-                _StatBlock('12', 'REPORTS\nGENERATED', AppTheme.neonYellow),
+                _StatBlock(users, 'USERS', AppTheme.neonCyan),
+                _StatBlock(preds, 'PREDICTIONS', AppTheme.neonGreen),
+                _StatBlock(batches, 'BATCHES', AppTheme.neonBlue),
+                _StatBlock(reports, 'REPORTS', AppTheme.neonYellow),
               ],
             ),
           ],
@@ -224,11 +345,11 @@ class AdminScreen extends ConsumerWidget {
     ).animate().fadeIn(delay: 300.ms);
   }
 
-  Widget _buildDangerZone(BuildContext context, WidgetRef ref) {
+  Widget _buildDangerZone(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
       child: GlassCard(
-        borderColor: AppTheme.neonRed.withOpacity(0.3),
+        borderColor: AppTheme.neonRed.withValues(alpha: 0.3),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -248,6 +369,20 @@ class AdminScreen extends ConsumerWidget {
             ),
             const SizedBox(height: 16),
             _ActionButton(
+              label: 'CONFIGURE BACKEND URL',
+              icon: Icons.dns_outlined,
+              color: AppTheme.neonCyan,
+              onTap: _showServerConfigDialog,
+            ),
+            const SizedBox(height: 8),
+            _ActionButton(
+              label: 'RECONNECT LIVE SYNC',
+              icon: Icons.sync,
+              color: AppTheme.neonGreen,
+              onTap: () => ref.read(realtimeSyncProvider.notifier).reconnect(),
+            ),
+            const SizedBox(height: 8),
+            _ActionButton(
               label: 'SIGN OUT',
               icon: Icons.logout,
               color: AppTheme.neonRed,
@@ -255,20 +390,6 @@ class AdminScreen extends ConsumerWidget {
                 final auth = ref.read(authServiceProvider);
                 await auth.signOut();
               },
-            ),
-            const SizedBox(height: 8),
-            _ActionButton(
-              label: 'CLEAR AI CACHE',
-              icon: Icons.cached,
-              color: AppTheme.neonOrange,
-              onTap: () {},
-            ),
-            const SizedBox(height: 8),
-            _ActionButton(
-              label: 'EXPORT ALL DATA',
-              icon: Icons.cloud_download_outlined,
-              color: AppTheme.neonCyan,
-              onTap: () {},
             ),
           ],
         ),
@@ -296,7 +417,8 @@ class _StatusRow extends StatelessWidget {
               shape: BoxShape.circle,
               color: color,
               boxShadow: [
-                BoxShadow(color: color.withOpacity(0.5), blurRadius: 4)
+                BoxShadow(
+                    color: color.withValues(alpha: 0.5), blurRadius: 4)
               ],
             ),
           ),
@@ -323,15 +445,13 @@ class _StatusRow extends StatelessWidget {
 }
 
 class _ModelRow extends StatelessWidget {
-  final String name, purpose, trained;
-  final double r2;
+  final String name, purpose, status;
   final Color color;
 
   const _ModelRow({
     required this.name,
     required this.purpose,
-    required this.r2,
-    required this.trained,
+    required this.status,
     required this.color,
   });
 
@@ -342,12 +462,12 @@ class _ModelRow extends StatelessWidget {
       child: Row(
         children: [
           Container(
-            width: 70,
+            width: 74,
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(4),
-              color: color.withOpacity(0.1),
-              border: Border.all(color: color.withOpacity(0.3)),
+              color: color.withValues(alpha: 0.1),
+              border: Border.all(color: color.withValues(alpha: 0.3)),
             ),
             child: Text(name,
                 textAlign: TextAlign.center,
@@ -360,25 +480,14 @@ class _ModelRow extends StatelessWidget {
           ),
           const SizedBox(width: 10),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(purpose,
-                    style: const TextStyle(
-                      fontFamily: 'SpaceMono',
-                      fontSize: 10,
-                      color: AppTheme.textSecondary,
-                    )),
-                Text('Trained: $trained',
-                    style: const TextStyle(
-                      fontFamily: 'SpaceMono',
-                      fontSize: 9,
-                      color: AppTheme.textMuted,
-                    )),
-              ],
-            ),
+            child: Text(purpose,
+                style: const TextStyle(
+                  fontFamily: 'SpaceMono',
+                  fontSize: 10,
+                  color: AppTheme.textSecondary,
+                )),
           ),
-          Text('R²=${r2.toStringAsFixed(3)}',
+          Text(status.toUpperCase(),
               style: TextStyle(
                 fontFamily: 'Orbitron',
                 fontSize: 10,
@@ -404,7 +513,7 @@ class _StatBlock extends StatelessWidget {
         Text(value,
             style: TextStyle(
               fontFamily: 'Orbitron',
-              fontSize: 24,
+              fontSize: 22,
               color: color,
               fontWeight: FontWeight.w900,
             )),
@@ -413,10 +522,9 @@ class _StatBlock extends StatelessWidget {
             textAlign: TextAlign.center,
             style: const TextStyle(
               fontFamily: 'SpaceMono',
-              fontSize: 9,
+              fontSize: 8,
               color: AppTheme.textMuted,
               letterSpacing: 0.8,
-              height: 1.4,
             )),
       ],
     );
@@ -445,8 +553,8 @@ class _ActionButton extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(10),
-          color: color.withOpacity(0.08),
-          border: Border.all(color: color.withOpacity(0.3)),
+          color: color.withValues(alpha: 0.08),
+          border: Border.all(color: color.withValues(alpha: 0.3)),
         ),
         child: Row(
           children: [
@@ -455,12 +563,13 @@ class _ActionButton extends StatelessWidget {
             Text(label,
                 style: TextStyle(
                   fontFamily: 'Orbitron',
-                  fontSize: 12,
+                  fontSize: 11,
                   color: color,
                   letterSpacing: 1,
                 )),
             const Spacer(),
-            Icon(Icons.chevron_right, color: color.withOpacity(0.5), size: 18),
+            Icon(Icons.chevron_right,
+                color: color.withValues(alpha: 0.5), size: 18),
           ],
         ),
       ),

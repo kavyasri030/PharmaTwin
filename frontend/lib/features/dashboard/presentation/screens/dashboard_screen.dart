@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fl_chart/fl_chart.dart';
+import 'package:go_router/go_router.dart';
+import '../../../../core/network/realtime_sync_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../shared/widgets/particle_background.dart';
 import '../../../../shared/widgets/kpi_card.dart';
@@ -42,6 +44,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
   @override
   Widget build(BuildContext context) {
     final dashState = ref.watch(dashboardProvider);
+    final syncState = ref.watch(realtimeSyncProvider);
 
     return Scaffold(
       backgroundColor: AppTheme.bgDeep,
@@ -58,7 +61,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                 slivers: [
                   // App Bar
                   SliverToBoxAdapter(
-                    child: _buildHeader(context),
+                    child: _buildHeader(context, syncState),
                   ),
 
                   // KPI Cards Row
@@ -106,6 +109,15 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                     ),
                   ),
 
+                  // Real-time Workspace History
+                  SliverToBoxAdapter(
+                    child: dashState.when(
+                      data: (data) => _buildLiveHistory(data),
+                      loading: () => const SizedBox(height: 160),
+                      error: (_, __) => const SizedBox.shrink(),
+                    ),
+                  ),
+
                   const SliverPadding(padding: EdgeInsets.only(bottom: 100)),
                 ],
               ),
@@ -116,7 +128,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
     );
   }
 
-  Widget _buildHeader(BuildContext context) {
+  Widget _buildHeader(BuildContext context, SyncState syncState) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
       child: Row(
@@ -153,12 +165,18 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                     ),
                   ),
                   const SizedBox(width: 6),
-                  const Text(
-                    'AI SYSTEMS ONLINE',
+                  Text(
+                    syncState.isConnected
+                        ? (syncState.llamaStatus['available'] == true
+                            ? 'LLAMA 3 · SYNCED (${syncState.clients['total'] ?? 1})'
+                            : 'SYNCED LIVE (${syncState.clients['total'] ?? 1})')
+                        : 'AI SYSTEMS READY',
                     style: TextStyle(
                       fontFamily: 'SpaceMono',
                       fontSize: 10,
-                      color: AppTheme.neonGreen,
+                      color: syncState.isConnected
+                          ? AppTheme.neonGreen
+                          : AppTheme.neonCyan,
                       letterSpacing: 1.5,
                     ),
                   ),
@@ -196,23 +214,22 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
 
               const SizedBox(width: 4),
 
-              // Avatar
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: AppTheme.primaryGradient,
-                  border: Border.all(color: AppTheme.neonCyan, width: 2),
-                ),
-                child: const Center(
-                  child: Text(
-                    'R',
-                    style: TextStyle(
-                      fontFamily: 'Orbitron',
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
+              // Avatar / Admin link
+              GestureDetector(
+                onTap: () => context.push('/admin'),
+                child: Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: AppTheme.primaryGradient,
+                    border: Border.all(color: AppTheme.neonCyan, width: 2),
+                  ),
+                  child: const Center(
+                    child: Icon(
+                      Icons.admin_panel_settings_outlined,
                       color: Colors.white,
+                      size: 20,
                     ),
                   ),
                 ),
@@ -234,21 +251,27 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
               Expanded(
                 child: KpiCard(
                   title: 'STABILITY SCORE',
-                  value: '${(data.stabilityScore * 100).toStringAsFixed(1)}%',
+                  value: data.stabilityScore > 0
+                      ? '${(data.stabilityScore * 100).toStringAsFixed(1)}%'
+                      : '--',
                   icon: Icons.shield_outlined,
                   gradient: AppTheme.successGradient,
-                  trend: '+2.3%',
-                  trendUp: true,
+                  trend: data.stabilityScore > 0 ? 'LIVE' : 'NO DATA',
+                  trendUp: data.stabilityScore > 0 ? true : null,
                 ).animate().fadeIn(delay: 100.ms).slideY(begin: 0.3),
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: KpiCard(
                   title: 'SHELF LIFE',
-                  value: '${data.shelfLifeMonths.toStringAsFixed(1)}M',
+                  value: data.shelfLifeMonths > 0
+                      ? '${data.shelfLifeMonths.toStringAsFixed(1)}M'
+                      : '--',
                   icon: Icons.schedule_outlined,
                   gradient: AppTheme.cyanGradient,
-                  trend: '±${data.shelfLifeUncertainty.toStringAsFixed(1)}M',
+                  trend: data.shelfLifeMonths > 0
+                      ? '±${data.shelfLifeUncertainty.toStringAsFixed(1)}M'
+                      : 'NO DATA',
                   trendUp: null,
                 ).animate().fadeIn(delay: 200.ms).slideY(begin: 0.3),
               ),
@@ -260,22 +283,30 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
               Expanded(
                 child: KpiCard(
                   title: 'DEGRADATION RISK',
-                  value: '${(data.degradationRisk * 100).toStringAsFixed(0)}%',
+                  value: data.stabilityScore > 0
+                      ? '${(data.degradationRisk * 100).toStringAsFixed(0)}%'
+                      : '--',
                   icon: Icons.warning_outlined,
                   gradient: AppTheme.getRiskGradient(data.degradationRisk),
-                  trend: data.degradationRisk > 0.5 ? 'HIGH' : 'LOW',
-                  trendUp: data.degradationRisk < 0.5,
+                  trend: data.stabilityScore <= 0
+                      ? 'NO DATA'
+                      : (data.degradationRisk > 0.5 ? 'HIGH' : 'LOW'),
+                  trendUp: data.stabilityScore > 0
+                      ? data.degradationRisk < 0.5
+                      : null,
                 ).animate().fadeIn(delay: 300.ms).slideY(begin: 0.3),
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: KpiCard(
                   title: 'CONFIDENCE',
-                  value: '${(data.confidence * 100).toStringAsFixed(0)}%',
+                  value: data.confidence > 0
+                      ? '${(data.confidence * 100).toStringAsFixed(0)}%'
+                      : '--',
                   icon: Icons.analytics_outlined,
                   gradient: AppTheme.primaryGradient,
-                  trend: '95% CI',
-                  trendUp: true,
+                  trend: data.confidence > 0 ? '95% CI' : 'NO DATA',
+                  trendUp: data.confidence > 0 ? true : null,
                 ).animate().fadeIn(delay: 400.ms).slideY(begin: 0.3),
               ),
             ],
@@ -399,9 +430,25 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
 
             const SizedBox(height: 24),
 
-            SizedBox(
-              height: 200,
-              child: LineChart(
+            if (data.stabilityTimeline.isEmpty)
+              const SizedBox(
+                height: 160,
+                child: Center(
+                  child: Text(
+                    'No stability predictions yet.\nRun an AI prediction to generate a timeline.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontFamily: 'SpaceMono',
+                      fontSize: 11,
+                      color: AppTheme.textMuted,
+                    ),
+                  ),
+                ),
+              )
+            else
+              SizedBox(
+                height: 200,
+                child: LineChart(
                 LineChartData(
                   gridData: FlGridData(
                     show: true,
@@ -528,7 +575,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                   ),
                 ),
               ),
-            ),
+              ),
 
             const SizedBox(height: 16),
 
@@ -593,7 +640,17 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
               ],
             ),
             const SizedBox(height: 20),
-            ...data.aiInsights.map((insight) => _InsightItem(insight: insight)),
+            if (data.aiInsights.isEmpty)
+              const Text(
+                'No AI insights yet. Run a prediction or add a batch.',
+                style: TextStyle(
+                  fontFamily: 'SpaceMono',
+                  fontSize: 11,
+                  color: AppTheme.textMuted,
+                ),
+              )
+            else
+              ...data.aiInsights.map((insight) => _InsightItem(insight: insight)),
           ],
         ),
       ).animate().fadeIn(delay: 800.ms),
@@ -619,22 +676,145 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                     letterSpacing: 1.5,
                   ),
                 ),
-                Text(
-                  'VIEW ALL →',
-                  style: TextStyle(
-                    fontFamily: 'Orbitron',
-                    fontSize: 10,
-                    color: AppTheme.neonCyan,
-                    letterSpacing: 1,
+                GestureDetector(
+                  onTap: () => context.go('/batches'),
+                  child: Text(
+                    'VIEW ALL →',
+                    style: TextStyle(
+                      fontFamily: 'Orbitron',
+                      fontSize: 10,
+                      color: AppTheme.neonCyan,
+                      letterSpacing: 1,
+                    ),
                   ),
                 ),
               ],
             ),
             const SizedBox(height: 16),
-            ...data.recentBatches.take(4).map((batch) => _BatchListItem(batch: batch)),
+            if (data.recentBatches.isEmpty)
+              const Text(
+                'No batches created yet.',
+                style: TextStyle(
+                  fontFamily: 'SpaceMono',
+                  fontSize: 11,
+                  color: AppTheme.textMuted,
+                ),
+              )
+            else
+              ...data.recentBatches.take(4).map((batch) => _BatchListItem(batch: batch)),
           ],
         ),
       ).animate().fadeIn(delay: 900.ms),
+    );
+  }
+
+  Widget _buildLiveHistory(DashboardData data) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+      child: GlassCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text(
+                  'REAL-TIME HISTORY',
+                  style: TextStyle(
+                    fontFamily: 'Orbitron',
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: AppTheme.textPrimary,
+                    letterSpacing: 1,
+                  ),
+                ),
+                Text(
+                  '${data.liveHistory.length} EVENTS',
+                  style: const TextStyle(
+                    fontFamily: 'SpaceMono',
+                    fontSize: 11,
+                    color: AppTheme.neonGreen,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            if (data.liveHistory.isEmpty)
+              const Text(
+                'No activity recorded yet. Changes sync live with Web.',
+                style: TextStyle(
+                  fontFamily: 'SpaceMono',
+                  fontSize: 11,
+                  color: AppTheme.textMuted,
+                ),
+              )
+            else
+              ...data.liveHistory.take(8).map(
+                    (item) => Container(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 10),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(8),
+                        color: AppTheme.bgSurface,
+                        border: Border.all(color: AppTheme.borderSubtle),
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 7, vertical: 3),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(4),
+                              color: AppTheme.neonCyan.withValues(alpha: 0.14),
+                              border: Border.all(
+                                  color: AppTheme.neonCyan.withValues(alpha: 0.4)),
+                            ),
+                            child: Text(
+                              item.badge,
+                              style: const TextStyle(
+                                fontFamily: 'Orbitron',
+                                fontSize: 9,
+                                color: AppTheme.neonCyan,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  item.title,
+                                  style: const TextStyle(
+                                    fontFamily: 'Orbitron',
+                                    fontSize: 11,
+                                    color: AppTheme.textPrimary,
+                                  ),
+                                ),
+                                if (item.subtitle.isNotEmpty) ...[
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    item.subtitle,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontFamily: 'SpaceMono',
+                                      fontSize: 10,
+                                      color: AppTheme.textMuted,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+          ],
+        ),
+      ),
     );
   }
 

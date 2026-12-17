@@ -10,7 +10,6 @@ import '../../features/digital_twin/presentation/screens/digital_twin_screen.dar
 import '../../features/predictions/presentation/screens/predictions_screen.dart';
 import '../../features/predictions/presentation/screens/prediction_detail_screen.dart';
 import '../../features/batch/presentation/screens/batch_screen.dart';
-import '../../features/batch/presentation/screens/batch_detail_screen.dart';
 import '../../features/simulation/presentation/screens/simulation_screen.dart';
 import '../../features/reports/presentation/screens/reports_screen.dart';
 import '../../features/admin/presentation/screens/admin_screen.dart';
@@ -19,17 +18,19 @@ import '../../shared/widgets/main_shell.dart';
 import '../providers/auth_provider.dart';
 
 final appRouterProvider = Provider<GoRouter>((ref) {
-  final authState = ref.watch(authStateProvider);
+  final isBackendAuthed = ref.watch(backendAuthenticatedProvider);
 
   return GoRouter(
     initialLocation: '/splash',
     redirect: (context, state) {
-      final isAuthenticated = authState.value != null;
+      final isAuthenticated = isBackendAuthed;
       final isAuthRoute = state.matchedLocation.startsWith('/auth') ||
           state.matchedLocation == '/splash';
 
       if (!isAuthRoute && !isAuthenticated) return '/auth/login';
-      if (isAuthenticated && state.matchedLocation == '/auth/login') return '/dashboard';
+      if (isAuthenticated && state.matchedLocation == '/auth/login') {
+        return '/dashboard';
+      }
       return null;
     },
     routes: [

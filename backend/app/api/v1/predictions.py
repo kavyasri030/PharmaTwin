@@ -1,13 +1,17 @@
-from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
-from pydantic import BaseModel
-from typing import Optional, List
+"""AI Stability Predictions API with Llama 3 explanation & real-time sync."""
 from datetime import datetime
-from bson import ObjectId
+from typing import List, Optional
 import logging
 
+from bson import ObjectId
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from pydantic import BaseModel
+
+from app.api.v1.auth import get_workspace_user
 from app.core.database import get_db
+from app.core.realtime import realtime_manager
 from app.models.models import User
-from app.api.v1.auth import get_current_user
+from app.services.llama_service import llama_service
 from ml.inference.predictor import PharmaTwinPredictor
 
 router = APIRouter()
@@ -17,13 +21,11 @@ logger = logging.getLogger(__name__)
 predictor = PharmaTwinPredictor()
 
 
-# ─── Schemas ────────────────────────────────────────────────────────────────
-
 class PredictionRequest(BaseModel):
     drug_name: str
-    dosage_form: str
-    drug_load_percent: float
-    strength_mg: float
+    dosage_form: str = "Tablet"
+    drug_load_percent: float = 40.0
+    strength_mg: float = 400.0
     temperature_c: float = 25.0
     humidity_rh: float = 60.0
     ph_level: float = 7.0
@@ -35,6 +37,8 @@ class PredictionRequest(BaseModel):
 
 class PredictionResponse(BaseModel):
     prediction_id: str
+    drug_name: str = ""
+    dosage_form: str = "Tablet"
     shelf_life_months: float
     shelf_life_lower: float
     shelf_life_upper: float
@@ -51,12 +55,14 @@ class PredictionResponse(BaseModel):
     is_anomaly: bool
     anomaly_score: float
     model_contributions: dict
+    ai_provider: str = "PharmaTwin Ensemble"
     created_at: datetime
 
 
 class PredictionListItem(BaseModel):
     id: str
     drug_name: str
+    dosage_form: str = "Tablet"
     shelf_life_months: float
     stability_score: float
     degradation_risk: float
@@ -64,15 +70,13 @@ class PredictionListItem(BaseModel):
     created_at: datetime
 
 
-# ─── Endpoints ──────────────────────────────────────────────────────────────
-
 @router.post("/", response_model=PredictionResponse)
 async def run_prediction(
     request: PredictionRequest,
     background_tasks: BackgroundTasks,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_workspace_user),
 ):
-    """Run AI prediction ensemble for pharmaceutical stability."""
+    """Run AI prediction ensemble + Llama 3 scientific explanation."""
     try:
         result = predictor.predict(
             drug_name=request.drug_name,
@@ -87,13 +91,26 @@ async def run_prediction(
             ich_zone=request.ich_zone or "II",
         )
 
-        # Save to MongoDB
+        # Enhance explanation with Llama 3 when available
+        ai_provider = "PharmaTwin Ensemble"
+        llama_explanation = await llama_service.explain_prediction(
+            drug_name=request.drug_name,
+            dosage_form=request.dosage_form,
+            params=request.model_dump(),
+            result=result,
+        )
+        if llama_explanation:
+            result["explanation"] = llama_explanation
+            ai_provider = "PharmaTwin Ensemble + Llama 3"
+
         db = get_db()
         pred_doc = {
-            "user_id": ObjectId(current_user.id),
+            "user_id": ObjectId(current_user.id) if ObjectId.is_valid(current_user.id) else current_user.id,
+            "workspace_id": "default",
             "batch_id": request.batch_id,
             "input_params": request.model_dump(),
-            "model_type": "ensemble",
+            "model_type": "ensemble+llama3" if llama_explanation else "ensemble",
+            "ai_provider": ai_provider,
             "shelf_life_months": result["shelf_life_months"],
             "shelf_life_lower": result["shelf_life_lower"],
             "shelf_life_upper": result["shelf_life_upper"],
@@ -109,16 +126,27 @@ async def run_prediction(
             "explanation": result["explanation"],
             "is_anomaly": result["is_anomaly"],
             "anomaly_score": result["anomaly_score"],
+            "model_contributions": result.get("model_contributions", {}),
             "status": "completed",
             "created_at": datetime.utcnow(),
         }
         insert_result = await db.predictions.insert_one(pred_doc)
 
-        return PredictionResponse(
+        resp = PredictionResponse(
             prediction_id=str(insert_result.inserted_id),
+            drug_name=request.drug_name,
+            dosage_form=request.dosage_form,
+            ai_provider=ai_provider,
             **result,
             created_at=pred_doc["created_at"],
         )
+
+        payload = resp.model_dump()
+        payload["created_at"] = payload["created_at"].isoformat()
+        await realtime_manager.broadcast_event("prediction_created", payload, source="api")
+        await realtime_manager.broadcast_event("dashboard_updated", {"reason": "prediction_created"}, source="api")
+
+        return resp
 
     except Exception as e:
         logger.error(f"Prediction failed: {e}")
@@ -129,24 +157,22 @@ async def run_prediction(
 async def list_predictions(
     skip: int = 0,
     limit: int = 20,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_workspace_user),
 ):
-    """List user's predictions."""
+    """List workspace predictions."""
     db = get_db()
-    cursor = db.predictions.find(
-        {"user_id": ObjectId(current_user.id)}
-    ).sort("created_at", -1).skip(skip).limit(limit)
-
+    cursor = db.predictions.find({}).sort("created_at", -1).skip(skip).limit(limit)
     predictions = await cursor.to_list(length=limit)
 
     return [
         PredictionListItem(
             id=str(p["_id"]),
             drug_name=p.get("input_params", {}).get("drug_name", "Unknown"),
-            shelf_life_months=p.get("shelf_life_months", 0),
-            stability_score=p.get("stability_score", 0),
-            degradation_risk=p.get("degradation_risk", 0),
-            confidence=p.get("confidence", 0),
+            dosage_form=p.get("input_params", {}).get("dosage_form", "Tablet"),
+            shelf_life_months=float(p.get("shelf_life_months", 0) or 0),
+            stability_score=float(p.get("stability_score", 0) or 0),
+            degradation_risk=float(p.get("degradation_risk", 0) or 0),
+            confidence=float(p.get("confidence", 0) or 0),
             created_at=p.get("created_at", datetime.utcnow()),
         )
         for p in predictions
@@ -156,19 +182,22 @@ async def list_predictions(
 @router.get("/{prediction_id}", response_model=PredictionResponse)
 async def get_prediction(
     prediction_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_workspace_user),
 ):
     """Get prediction by ID."""
+    if not ObjectId.is_valid(prediction_id):
+        raise HTTPException(status_code=404, detail="Prediction not found")
+
     db = get_db()
-    pred = await db.predictions.find_one({
-        "_id": ObjectId(prediction_id),
-        "user_id": ObjectId(current_user.id),
-    })
+    pred = await db.predictions.find_one({"_id": ObjectId(prediction_id)})
     if not pred:
         raise HTTPException(status_code=404, detail="Prediction not found")
 
+    input_params = pred.get("input_params", {})
     return PredictionResponse(
         prediction_id=str(pred["_id"]),
+        drug_name=input_params.get("drug_name", "Unknown"),
+        dosage_form=input_params.get("dosage_form", "Tablet"),
         shelf_life_months=pred["shelf_life_months"],
         shelf_life_lower=pred["shelf_life_lower"],
         shelf_life_upper=pred["shelf_life_upper"],
@@ -184,6 +213,7 @@ async def get_prediction(
         explanation=pred.get("explanation", ""),
         is_anomaly=pred.get("is_anomaly", False),
         anomaly_score=pred.get("anomaly_score", 0),
-        model_contributions={},
+        model_contributions=pred.get("model_contributions", {}),
+        ai_provider=pred.get("ai_provider", "PharmaTwin Ensemble"),
         created_at=pred.get("created_at", datetime.utcnow()),
     )

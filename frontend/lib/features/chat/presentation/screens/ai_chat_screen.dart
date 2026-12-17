@@ -1,10 +1,10 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../../core/theme/app_theme.dart';
+import '../../../../core/network/realtime_sync_service.dart';
 import '../../../../core/providers/auth_provider.dart';
-import '../../../../core/constants/app_constants.dart';
-import '../../../../shared/widgets/glass_card.dart';
+import '../../../../core/theme/app_theme.dart';
 import '../../../../shared/widgets/particle_background.dart';
 
 class AiChatScreen extends ConsumerStatefulWidget {
@@ -18,21 +18,93 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
   final TextEditingController _messageController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   final List<Map<String, dynamic>> _messages = [];
+  final Set<String> _seenKeys = {};
+  StreamSubscription<Map<String, dynamic>>? _syncSub;
   bool _isLoading = false;
 
   @override
   void initState() {
     super.initState();
-    // Initial welcome message
     _messages.add({
       'role': 'assistant',
-      'content': 'Hello! 👋 I\'m the PharmaTwin AI Assistant.\n\nI can help you with drug information, predict stability, find alternatives, and answer questions about formulation.\n\nWhat would you like to know?',
-      'source': 'PharmaTwin AI',
+      'content':
+          'Hello! 👋 I\'m the PharmaTwin AI Assistant powered by Llama 3.\n\n'
+          'I can help you with drug information, predict stability, find alternatives, and answer questions about formulation.\n\n'
+          'Your chat is synced in real time across Web and Mobile App.',
+      'source': 'Llama 3 · PharmaTwin AI',
     });
+
+    _loadHistory();
+    _syncSub = ref.read(realtimeSyncProvider.notifier).events.listen((event) {
+      final type = event['type']?.toString() ?? '';
+      if (type == 'sync_connected' && mounted) {
+        _loadHistory();
+        return;
+      }
+      if (type == 'chat_message' && event['payload'] is Map && mounted) {
+        final p = Map<String, dynamic>.from(event['payload'] as Map);
+        final content = p['content']?.toString() ?? '';
+        final role = p['role']?.toString() ?? 'assistant';
+        final created = p['created_at']?.toString() ?? '';
+        final key = '$role|$created|${content.length}';
+        if (content.isNotEmpty && !_seenKeys.contains(key)) {
+          // Avoid duplicating messages we just appended locally
+          final lastSame = _messages.isNotEmpty &&
+              _messages.last['role'] == role &&
+              _messages.last['content'] == content;
+          if (!lastSame) {
+            _seenKeys.add(key);
+            setState(() {
+              _messages.add({
+                'role': role,
+                'content': content,
+                'source': p['source'] ?? 'Llama 3',
+                'data': p['data'],
+              });
+            });
+            _scrollToBottom();
+          }
+        }
+      }
+    });
+  }
+
+  Future<void> _loadHistory() async {
+    try {
+      final client = ref.read(apiClientProvider);
+      final resp = await client.get('/chat/history', queryParams: {'limit': 20});
+      if (resp.data is List && mounted) {
+        final rows = List<dynamic>.from(resp.data as List);
+        if (rows.isNotEmpty) {
+          setState(() {
+            for (final item in rows) {
+              if (item is Map) {
+                final m = Map<String, dynamic>.from(item);
+                final content = m['content']?.toString() ?? '';
+                final role = m['role']?.toString() ?? 'assistant';
+                final created = m['created_at']?.toString() ?? '';
+                final key = '$role|$created|${content.length}';
+                if (content.isNotEmpty && !_seenKeys.contains(key)) {
+                  _seenKeys.add(key);
+                  _messages.add({
+                    'role': role,
+                    'content': content,
+                    'source': m['source'] ?? 'Llama 3',
+                    'data': m['data'],
+                  });
+                }
+              }
+            }
+          });
+          _scrollToBottom();
+        }
+      }
+    } catch (_) {}
   }
 
   @override
   void dispose() {
+    _syncSub?.cancel();
     _messageController.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -40,7 +112,15 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
 
   Future<void> _sendMessage() async {
     final text = _messageController.text.trim();
-    if (text.isEmpty) return;
+    if (text.isEmpty || _isLoading) return;
+
+    final historyPayload = _messages
+        .where((m) => m['role'] == 'user' || m['role'] == 'assistant')
+        .map((m) => {
+              'role': m['role'].toString(),
+              'content': m['content'].toString(),
+            })
+        .toList();
 
     setState(() {
       _messages.add({'role': 'user', 'content': text});
@@ -53,15 +133,19 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
       final client = ref.read(apiClientProvider);
       final response = await client.post('/chat/ask', data: {
         'message': text,
-        'history': [],
+        'history': historyPayload.length > 10
+            ? historyPayload.sublist(historyPayload.length - 10)
+            : historyPayload,
+        'client': 'app',
       });
 
       if (mounted) {
+        final reply = response.data['reply']?.toString() ?? 'No response';
         setState(() {
           _messages.add({
             'role': 'assistant',
-            'content': response.data['reply'] ?? 'No response',
-            'source': response.data['source'],
+            'content': reply,
+            'source': response.data['source'] ?? 'Llama 3',
             'data': response.data['data'],
           });
           _isLoading = false;
@@ -73,8 +157,8 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
         setState(() {
           _messages.add({
             'role': 'assistant',
-            'content': 'Sorry, I encountered an error: $e',
-            'source': 'System Error',
+            'content': 'Could not reach Llama 3 backend: $e',
+            'source': 'Connection Notice',
           });
           _isLoading = false;
         });
@@ -106,20 +190,25 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
           maxWidth: MediaQuery.of(context).size.width * 0.8,
         ),
         child: Column(
-          crossAxisAlignment: isUser ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+          crossAxisAlignment:
+              isUser ? CrossAxisAlignment.end : CrossAxisAlignment.start,
           children: [
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (!isUser) ...[
-                  const Icon(Icons.auto_awesome, color: AppTheme.neonCyan, size: 14),
+                  const Icon(Icons.auto_awesome,
+                      color: AppTheme.neonCyan, size: 14),
                   const SizedBox(width: 6),
-                  Text(
-                    message['source'] ?? 'AI',
-                    style: const TextStyle(
-                      fontFamily: 'Orbitron',
-                      fontSize: 10,
-                      color: AppTheme.neonCyan,
+                  Flexible(
+                    child: Text(
+                      message['source']?.toString() ?? 'Llama 3',
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontFamily: 'Orbitron',
+                        fontSize: 10,
+                        color: AppTheme.neonCyan,
+                      ),
                     ),
                   ),
                 ],
@@ -133,7 +222,8 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                     ),
                   ),
                   const SizedBox(width: 6),
-                  const Icon(Icons.person, color: AppTheme.neonPurple, size: 14),
+                  const Icon(Icons.person,
+                      color: AppTheme.neonPurple, size: 14),
                 ],
               ],
             ),
@@ -141,21 +231,24 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: isUser 
-                    ? AppTheme.neonPurple.withOpacity(0.15) 
-                    : AppTheme.bgCard.withOpacity(0.8),
+                color: isUser
+                    ? AppTheme.neonPurple.withValues(alpha: 0.15)
+                    : AppTheme.bgCard.withValues(alpha: 0.8),
                 borderRadius: BorderRadius.circular(12).copyWith(
-                  bottomRight: isUser ? const Radius.circular(0) : const Radius.circular(12),
-                  bottomLeft: !isUser ? const Radius.circular(0) : const Radius.circular(12),
+                  bottomRight:
+                      isUser ? const Radius.circular(0) : const Radius.circular(12),
+                  bottomLeft: !isUser
+                      ? const Radius.circular(0)
+                      : const Radius.circular(12),
                 ),
                 border: Border.all(
-                  color: isUser 
-                      ? AppTheme.neonPurple.withOpacity(0.3) 
+                  color: isUser
+                      ? AppTheme.neonPurple.withValues(alpha: 0.3)
                       : AppTheme.borderSubtle,
                 ),
               ),
               child: Text(
-                message['content'],
+                message['content']?.toString() ?? '',
                 style: const TextStyle(
                   fontFamily: 'SpaceMono',
                   fontSize: 13,
@@ -167,11 +260,13 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
             if (message['data'] != null && !isUser) ...[
               const SizedBox(height: 8),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(
-                  color: AppTheme.neonGreen.withOpacity(0.1),
+                  color: AppTheme.neonGreen.withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(4),
-                  border: Border.all(color: AppTheme.neonGreen.withOpacity(0.3)),
+                  border:
+                      Border.all(color: AppTheme.neonGreen.withValues(alpha: 0.3)),
                 ),
                 child: const Text(
                   '✓ Simulation Data Attached',
@@ -191,19 +286,34 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final syncState = ref.watch(realtimeSyncProvider);
+    final llamaUp = syncState.llamaStatus['available'] == true;
+
     return Scaffold(
       backgroundColor: AppTheme.bgDeep,
       appBar: AppBar(
         backgroundColor: AppTheme.bgSurface,
-        title: const Text(
-          'AI ASSISTANT',
-          style: TextStyle(
-            fontFamily: 'Orbitron',
-            fontWeight: FontWeight.w700,
-            letterSpacing: 2,
-            color: AppTheme.neonCyan,
-            fontSize: 16,
-          ),
+        title: Column(
+          children: [
+            const Text(
+              'LLAMA 3 ASSISTANT',
+              style: TextStyle(
+                fontFamily: 'Orbitron',
+                fontWeight: FontWeight.w700,
+                letterSpacing: 2,
+                color: AppTheme.neonCyan,
+                fontSize: 15,
+              ),
+            ),
+            Text(
+              llamaUp ? 'Ollama Llama 3 Online · Synced' : 'Synced AI Assistant',
+              style: TextStyle(
+                fontFamily: 'SpaceMono',
+                fontSize: 9,
+                color: llamaUp ? AppTheme.neonGreen : AppTheme.textMuted,
+              ),
+            ),
+          ],
         ),
         centerTitle: true,
         leading: IconButton(
@@ -214,7 +324,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(1),
           child: Container(
-            color: AppTheme.neonCyan.withOpacity(0.3),
+            color: AppTheme.neonCyan.withValues(alpha: 0.3),
             height: 1,
           ),
         ),
@@ -249,14 +359,17 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      Text(
-                        'AI is thinking...',
+                      const Text(
+                        'Llama 3 is thinking...',
                         style: TextStyle(
                           fontFamily: 'SpaceMono',
                           fontSize: 12,
                           color: AppTheme.textMuted,
                         ),
-                      ).animate(onPlay: (controller) => controller.repeat()).shimmer(duration: 1.seconds),
+                      )
+                          .animate(
+                              onPlay: (controller) => controller.repeat())
+                          .shimmer(duration: 1.seconds),
                     ],
                   ),
                 ),
@@ -269,7 +382,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                   ),
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black.withOpacity(0.2),
+                      color: Colors.black.withValues(alpha: 0.2),
                       blurRadius: 10,
                       offset: const Offset(0, -5),
                     ),
@@ -281,24 +394,32 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                       Expanded(
                         child: TextField(
                           controller: _messageController,
-                          style: const TextStyle(color: Colors.white, fontFamily: 'SpaceMono', fontSize: 14),
+                          style: const TextStyle(
+                              color: Colors.white,
+                              fontFamily: 'SpaceMono',
+                              fontSize: 14),
                           decoration: InputDecoration(
-                            hintText: 'Ask about stability, formulations...',
-                            hintStyle: TextStyle(color: AppTheme.textMuted.withOpacity(0.5)),
+                            hintText: 'Ask Llama 3 about stability, drugs...',
+                            hintStyle: TextStyle(
+                                color:
+                                    AppTheme.textMuted.withValues(alpha: 0.5)),
                             filled: true,
                             fillColor: AppTheme.bgDeep,
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                            contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 16, vertical: 12),
                             border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(24),
                               borderSide: BorderSide.none,
                             ),
                             enabledBorder: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(24),
-                              borderSide: BorderSide(color: AppTheme.borderSubtle),
+                              borderSide: const BorderSide(
+                                  color: AppTheme.borderSubtle),
                             ),
                             focusedBorder: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(24),
-                              borderSide: const BorderSide(color: AppTheme.neonCyan),
+                              borderSide:
+                                  const BorderSide(color: AppTheme.neonCyan),
                             ),
                           ),
                           onSubmitted: (_) => _sendMessage(),
@@ -315,13 +436,15 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                             gradient: AppTheme.primaryGradient,
                             boxShadow: [
                               BoxShadow(
-                                color: AppTheme.neonCyan.withOpacity(0.4),
+                                color:
+                                    AppTheme.neonCyan.withValues(alpha: 0.4),
                                 blurRadius: 12,
                                 spreadRadius: 1,
                               ),
                             ],
                           ),
-                          child: const Icon(Icons.send, color: Colors.white, size: 20),
+                          child: const Icon(Icons.send,
+                              color: Colors.white, size: 20),
                         ),
                       ),
                     ],

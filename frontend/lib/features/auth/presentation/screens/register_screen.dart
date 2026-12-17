@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -44,11 +45,23 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
         _nameController.text.trim(),
         _selectedRole,
       );
-      if (mounted) context.go('/dashboard');
-    } catch (e) {
+      await authService.signOut();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Registration failed: $e'),
+          const SnackBar(
+            content: Text('Account created! Sign in to verify your credentials.'),
+            backgroundColor: AppTheme.neonGreen,
+          ),
+        );
+        context.go('/auth/login');
+      }
+    } catch (e) {
+      if (mounted) {
+        final msg = e is DioException
+            ? (e.message ?? 'Registration failed.')
+            : e.toString().replaceFirst('Exception: ', '');
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(msg),
               backgroundColor: AppTheme.neonRed),
         );
       }

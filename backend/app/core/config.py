@@ -17,6 +17,11 @@ class Settings(BaseSettings):
     MONGODB_URL: str = "mongodb+srv://pharmatwin:pharmatwin123@cluster0.mongodb.net/?retryWrites=true&w=majority"
     MONGODB_DB_NAME: str = "pharmatwin_db"
 
+    # Supabase
+    SUPABASE_URL: str = ""
+    SUPABASE_PUBLISHABLE_KEY: str = ""
+    SUPABASE_SECRET_KEY: str = ""
+
     # Firebase
     FIREBASE_CREDENTIALS_PATH: str = "firebase-credentials.json"
     FIREBASE_PROJECT_ID: str = "pharmatwin-cd4eb"
@@ -33,6 +38,11 @@ class Settings(BaseSettings):
     # ML Models
     MODEL_CACHE_DIR: str = "./ml/saved_models"
 
+    # Llama / Ollama AI
+    OLLAMA_BASE_URL: str = "http://127.0.0.1:11434"
+    OLLAMA_MODEL: str = "llama3:latest"
+    LLAMA_TIMEOUT_SECONDS: float = 90.0
+
     # Storage
     UPLOAD_DIR: str = "./uploads"
     REPORT_DIR: str = "./reports"
@@ -40,6 +50,7 @@ class Settings(BaseSettings):
     class Config:
         env_file = ".env"
         case_sensitive = True
+        extra = "ignore"
 
 
 settings = Settings()

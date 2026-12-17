@@ -1,20 +1,24 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../../core/providers/auth_provider.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../shared/widgets/particle_background.dart';
 
-class SplashScreen extends StatefulWidget {
+class SplashScreen extends ConsumerStatefulWidget {
   const SplashScreen({super.key});
 
   @override
-  State<SplashScreen> createState() => _SplashScreenState();
+  ConsumerState<SplashScreen> createState() => _SplashScreenState();
 }
 
-class _SplashScreenState extends State<SplashScreen>
+class _SplashScreenState extends ConsumerState<SplashScreen>
     with TickerProviderStateMixin {
   late AnimationController _pulseController;
   late AnimationController _scanController;
+  Timer? _navTimer;
 
   @override
   void initState() {
@@ -32,13 +36,22 @@ class _SplashScreenState extends State<SplashScreen>
     _navigateAfterDelay();
   }
 
-  void _navigateAfterDelay() async {
-    await Future.delayed(const Duration(seconds: 4));
-    if (mounted) context.go('/auth/login');
+  void _navigateAfterDelay() {
+    _navTimer = Timer(const Duration(seconds: 4), () async {
+      final restored = await ref.read(authServiceProvider).restoreSession();
+      final fbAuthed = ref.read(authStateProvider).value != null;
+      if (!mounted) return;
+      if (restored || fbAuthed) {
+        context.go('/dashboard');
+      } else {
+        context.go('/auth/login');
+      }
+    });
   }
 
   @override
   void dispose() {
+    _navTimer?.cancel();
     _pulseController.dispose();
     _scanController.dispose();
     super.dispose();

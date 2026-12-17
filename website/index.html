@@ -3,791 +3,342 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>PharmaTwin AI — Digital Twin & Pharmaceutical Stability Platform</title>
-  <meta name="description" content="AI-Powered Pharmaceutical Digital Twin & Formulation Stability Prediction Platform">
-
-  <!-- Google Fonts: Orbitron & Space Mono -->
+  <title>Dashboard — PharmaTwin AI</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;500;600;700;800;900&family=Space+Mono:ital,wght@0,400;0,700;1,400&family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-
-  <!-- Font Awesome Icons -->
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;700;800;900&family=Space+Mono:wght@400;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-
-  <!-- Chart.js CDN -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-  <!-- Three.js CDN for 3D Digital Twin -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=5">
 </head>
-<body class="bg-deep">
-
-  <!-- Background Particle Canvas -->
+<body class="bg-deep auth-checking">
+  <div id="auth-verifying-banner" class="auth-verifying-banner">
+    <i class="fa-solid fa-shield-halved fa-beat"></i>
+    <span>VERIFYING CREDENTIALS...</span>
+  </div>
   <canvas id="particle-canvas"></canvas>
   <div class="cyber-grid"></div>
+  <div id="app-navbar-host"></div>
 
-  <!-- Main Navigation Header -->
-  <header class="navbar">
-    <div class="nav-brand">
-      <div class="brand-logo">
-        <i class="fa-solid fa-atom pulse-glow"></i>
+  <main class="app-container page-enter">
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">EXECUTIVE DASHBOARD</h1>
+        <p class="page-subtitle">Real-time Formulation Stability &amp; Llama 3 AI Ensemble Telemetry</p>
       </div>
-      <div class="brand-text">
-        <span class="brand-title">PHARMATWIN <span class="accent-cyan">AI</span></span>
-        <span class="brand-subtitle"><i class="fa-solid fa-circle status-dot"></i> AI SYSTEMS ONLINE</span>
+      <div class="page-actions">
+        <button class="btn btn-outline" id="refresh-dashboard-btn">
+          <i class="fa-solid fa-rotate-right"></i> Refresh
+        </button>
+        <a href="predictions.html" class="btn btn-primary" style="text-decoration:none;">
+          <i class="fa-solid fa-plus"></i> New Prediction
+        </a>
+      </div>
+    </div>
+
+    <div class="kpi-grid">
+      <div class="kpi-card glow-cyan">
+        <div class="kpi-header">
+          <span class="kpi-title">STABILITY SCORE</span>
+          <i class="fa-solid fa-shield-halved kpi-icon cyan"></i>
+        </div>
+        <div class="kpi-value cyan" id="kpi-stability-score">--</div>
+        <div class="kpi-footer">
+          <span class="kpi-trend neutral" id="kpi-stability-sub">Awaiting data</span>
+          <span class="kpi-tag">Index</span>
+        </div>
+      </div>
+
+      <div class="kpi-card glow-blue">
+        <div class="kpi-header">
+          <span class="kpi-title">PREDICTED SHELF LIFE</span>
+          <i class="fa-solid fa-clock-rotate-left kpi-icon blue"></i>
+        </div>
+        <div class="kpi-value blue" id="kpi-shelf-life">-- <span class="unit">Mo</span></div>
+        <div class="kpi-footer">
+          <span class="kpi-trend neutral" id="kpi-shelf-sub">Awaiting prediction</span>
+          <span class="kpi-tag">ICH</span>
+        </div>
+      </div>
+
+      <div class="kpi-card glow-orange">
+        <div class="kpi-header">
+          <span class="kpi-title">DEGRADATION RISK</span>
+          <i class="fa-solid fa-triangle-exclamation kpi-icon orange"></i>
+        </div>
+        <div class="kpi-value orange" id="kpi-degradation-risk">--</div>
+        <div class="kpi-footer">
+          <span class="kpi-trend neutral" id="kpi-risk-sub">No runs yet</span>
+          <span class="kpi-tag">Risk</span>
+        </div>
+      </div>
+
+      <div class="kpi-card glow-purple">
+        <div class="kpi-header">
+          <span class="kpi-title">ENSEMBLE CONFIDENCE</span>
+          <i class="fa-solid fa-brain kpi-icon purple"></i>
+        </div>
+        <div class="kpi-value purple" id="kpi-confidence">--</div>
+        <div class="kpi-footer">
+          <span class="kpi-trend neutral">Bayesian CI</span>
+          <span class="kpi-tag">Llama 3 + ML</span>
+        </div>
       </div>
     </div>
 
-    <nav class="nav-links">
-      <button class="nav-btn active" data-tab="dashboard">
-        <i class="fa-solid fa-chart-pie"></i> <span>DASHBOARD</span>
-      </button>
-      <button class="nav-btn" data-tab="digital-twin">
-        <i class="fa-solid fa-cube"></i> <span>DIGITAL TWIN</span>
-      </button>
-      <button class="nav-btn" data-tab="predictions">
-        <i class="fa-solid fa-wand-magic-sparkles"></i> <span>AI PREDICTOR</span>
-      </button>
-      <button class="nav-btn" data-tab="batches">
-        <i class="fa-solid fa-vials"></i> <span>BATCHES</span>
-      </button>
-      <button class="nav-btn" data-tab="simulation">
-        <i class="fa-solid fa-diagram-project"></i> <span>MONTE CARLO</span>
-      </button>
-      <button class="nav-btn" data-tab="admin">
-        <i class="fa-solid fa-sliders"></i> <span>ADMIN</span>
-      </button>
-    </nav>
-
-    <div class="nav-actions">
-      <div class="api-status-badge" id="api-status">
-        <span class="status-indicator live"></span> <span id="api-status-text">Render API Connected</span>
-      </div>
-      <button class="icon-btn" id="notifications-btn" title="Notifications">
-        <i class="fa-regular fa-bell"></i>
-        <span class="badge-dot"></span>
-      </button>
-      <div class="user-avatar" id="user-avatar" title="User Profile">
-        <span>R</span>
-      </div>
-    </div>
-  </header>
-
-  <!-- Main Application Container -->
-  <main class="app-container">
-
-    <!-- ==================== DASHBOARD TAB ==================== -->
-    <section id="tab-dashboard" class="tab-page active">
-      <div class="page-header">
-        <div>
-          <h1 class="page-title">EXECUTIVE DASHBOARD</h1>
-          <p class="page-subtitle">Real-time Formulation Stability & AI Ensemble Telemetry</p>
-        </div>
-        <div class="page-actions">
-          <button class="btn btn-outline" id="refresh-dashboard-btn">
-            <i class="fa-solid fa-rotate-right"></i> Refresh
-          </button>
-          <button class="btn btn-primary" onclick="switchTab('predictions')">
-            <i class="fa-solid fa-plus"></i> New Prediction
-          </button>
-        </div>
-      </div>
-
-      <!-- KPI Summary Grid -->
-      <div class="kpi-grid">
-        <div class="kpi-card glow-cyan">
-          <div class="kpi-header">
-            <span class="kpi-title">STABILITY SCORE</span>
-            <i class="fa-solid fa-shield-halved kpi-icon cyan"></i>
-          </div>
-          <div class="kpi-value cyan" id="kpi-stability-score">87.4%</div>
-          <div class="kpi-footer">
-            <span class="kpi-trend positive"><i class="fa-solid fa-arrow-trend-up"></i> +2.3% vs target</span>
-            <span class="kpi-tag">Optimal</span>
-          </div>
-        </div>
-
-        <div class="kpi-card glow-blue">
-          <div class="kpi-header">
-            <span class="kpi-title">PREDICTED SHELF LIFE</span>
-            <i class="fa-solid fa-clock-rotate-left kpi-icon blue"></i>
-          </div>
-          <div class="kpi-value blue" id="kpi-shelf-life">18.4 <span class="unit">Mo</span></div>
-          <div class="kpi-footer">
-            <span class="kpi-trend neutral">± 0.5 Months</span>
-            <span class="kpi-tag">ICH Zone II</span>
-          </div>
-        </div>
-
-        <div class="kpi-card glow-orange">
-          <div class="kpi-header">
-            <span class="kpi-title">DEGRADATION RISK</span>
-            <i class="fa-solid fa-triangle-exclamation kpi-icon orange"></i>
-          </div>
-          <div class="kpi-value orange" id="kpi-degradation-risk">12.0%</div>
-          <div class="kpi-footer">
-            <span class="kpi-trend positive"><i class="fa-solid fa-arrow-trend-down"></i> Low Risk</span>
-            <span class="kpi-tag">Hydrolysis Controlled</span>
-          </div>
-        </div>
-
-        <div class="kpi-card glow-purple">
-          <div class="kpi-header">
-            <span class="kpi-title">ENSEMBLE CONFIDENCE</span>
-            <i class="fa-solid fa-brain kpi-icon purple"></i>
-          </div>
-          <div class="kpi-value purple" id="kpi-confidence">95.0%</div>
-          <div class="kpi-footer">
-            <span class="kpi-trend neutral">95% Bayesian CI</span>
-            <span class="kpi-tag">5 AI Models</span>
-          </div>
-        </div>
-      </div>
-
-      <!-- Gauges & Risk Matrix Section -->
-      <div class="dashboard-row">
-        <div class="glass-card flex-1">
-          <div class="card-header">
-            <h3><i class="fa-solid fa-gauge-high accent-cyan"></i> STABILITY INDEX GAUGE</h3>
-            <span class="badge badge-cyan">Real-time</span>
-          </div>
-          <div class="gauge-container">
-            <div class="gauge-meter">
-              <svg viewBox="0 0 200 120" class="gauge-svg">
-                <path d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="#0D1F3C" stroke-width="18" stroke-linecap="round"/>
-                <path d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="url(#gauge-grad)" stroke-width="18" stroke-dasharray="251" stroke-dashoffset="32" stroke-linecap="round" id="gauge-arc"/>
-                <defs>
-                  <linearGradient id="gauge-grad" x1="0%" y1="0%" x2="100%" y2="0%">
-                    <stop offset="0%" stop-color="#FF2D55"/>
-                    <stop offset="50%" stop-color="#FFD60A"/>
-                    <stop offset="100%" stop-color="#00FF88"/>
-                  </linearGradient>
-                </defs>
-              </svg>
-              <div class="gauge-center-text">
-                <span class="gauge-val" id="gauge-val-display">87.4%</span>
-                <span class="gauge-lbl">EXCELLENT</span>
-              </div>
-            </div>
-            <div class="gauge-metrics">
-              <div class="metric-item">
-                <span>Dissolution Rate</span>
-                <strong class="text-cyan">98.2%</strong>
-              </div>
-              <div class="metric-item">
-                <span>Moisture Uptake</span>
-                <strong class="text-green">0.14%</strong>
-              </div>
-              <div class="metric-item">
-                <span>Thermal Threshold</span>
-                <strong class="text-yellow">45°C</strong>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="glass-card flex-1">
-          <div class="card-header">
-            <h3><i class="fa-solid fa-chart-column accent-orange"></i> ENVIRONMENTAL RISK MATRIX</h3>
-            <span class="badge badge-orange">Stress Test</span>
-          </div>
-          <div class="risk-matrix-list">
-            <div class="risk-bar-group">
-              <div class="risk-info">
-                <span>Hydrolytic Degradation</span>
-                <span class="risk-score green">12% - LOW</span>
-              </div>
-              <div class="progress-bg">
-                <div class="progress-fill green" style="width: 12%;"></div>
-              </div>
-            </div>
-
-            <div class="risk-bar-group">
-              <div class="risk-info">
-                <span>Oxidative Degradation</span>
-                <span class="risk-score yellow">35% - MODERATE</span>
-              </div>
-              <div class="progress-bg">
-                <div class="progress-fill yellow" style="width: 35%;"></div>
-              </div>
-            </div>
-
-            <div class="risk-bar-group">
-              <div class="risk-info">
-                <span>Photolytic Instability</span>
-                <span class="risk-score green">8% - LOW</span>
-              </div>
-              <div class="progress-bg">
-                <div class="progress-fill green" style="width: 8%;"></div>
-              </div>
-            </div>
-
-            <div class="risk-bar-group">
-              <div class="risk-info">
-                <span>Thermal Decomposition</span>
-                <span class="risk-score orange">58% - ELEVATED</span>
-              </div>
-              <div class="progress-bg">
-                <div class="progress-fill orange" style="width: 58%;"></div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Main Stability Chart -->
-      <div class="glass-card full-width mt-4">
+    <div class="dashboard-row">
+      <div class="glass-card flex-1">
         <div class="card-header">
-          <div>
-            <h3><i class="fa-solid fa-chart-line accent-blue"></i> 24-MONTH PREDICTIVE STABILITY TIMELINE</h3>
-            <p class="card-subtitle">AI Ensemble Model (LSTM + XGBoost + Bayesian NN) with 95% Confidence Band</p>
-          </div>
-          <div class="chart-controls">
-            <span class="legend-pill cyan"><span class="pill-dot"></span> Mean Stability</span>
-            <span class="legend-pill purple"><span class="pill-dot dashed"></span> 95% CI Interval</span>
-          </div>
+          <h3><i class="fa-solid fa-gauge-high accent-cyan"></i> STABILITY INDEX GAUGE</h3>
+          <span class="badge badge-cyan">Real-time</span>
         </div>
-        <div class="chart-container">
-          <canvas id="dashboard-stability-chart"></canvas>
-        </div>
-      </div>
-
-      <!-- AI Insights & Recent Batches Row -->
-      <div class="dashboard-row mt-4">
-        <div class="glass-card flex-1">
-          <div class="card-header">
-            <h3><i class="fa-solid fa-lightbulb accent-purple"></i> AI INSIGHTS & RECOMMENDATIONS</h3>
-            <span class="badge badge-purple">Bayesian Analysis</span>
+        <div class="gauge-container">
+          <div class="gauge-meter">
+            <svg viewBox="0 0 200 120" class="gauge-svg">
+              <path d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="#0D1F3C" stroke-width="18" stroke-linecap="round"/>
+              <path d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="url(#gauge-grad)" stroke-width="18" stroke-dasharray="251" stroke-dashoffset="251" stroke-linecap="round" id="gauge-arc"/>
+              <defs>
+                <linearGradient id="gauge-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <stop offset="0%" stop-color="#FF2D55"/>
+                  <stop offset="50%" stop-color="#FFD60A"/>
+                  <stop offset="100%" stop-color="#00FF88"/>
+                </linearGradient>
+              </defs>
+            </svg>
+            <div class="gauge-center-text">
+              <span class="gauge-val" id="gauge-val-display">0.0%</span>
+              <span class="gauge-lbl" id="gauge-lbl-display">NO DATA</span>
+            </div>
           </div>
-          <div class="insights-list" id="dashboard-insights-container">
-            <!-- Dynamic insights inserted here -->
-          </div>
-        </div>
-
-        <div class="glass-card flex-1">
-          <div class="card-header">
-            <h3><i class="fa-solid fa-box-archive accent-cyan"></i> RECENT FORMULATION BATCHES</h3>
-            <button class="btn-text" onclick="switchTab('batches')">View All →</button>
-          </div>
-          <div class="recent-batches-list" id="dashboard-batches-container">
-            <!-- Dynamic batches inserted here -->
+          <div class="gauge-metrics">
+            <div class="metric-item"><span>Active Batches</span><strong class="text-cyan" id="metric-active-batches">0</strong></div>
+            <div class="metric-item"><span>Total Batches</span><strong class="text-green" id="metric-total-batches">0</strong></div>
+            <div class="metric-item"><span>Predictions</span><strong class="text-yellow" id="metric-total-predictions">0</strong></div>
           </div>
         </div>
       </div>
-    </section>
 
-    <!-- ==================== DIGITAL TWIN TAB ==================== -->
-    <section id="tab-digital-twin" class="tab-page">
-      <div class="page-header">
+      <div class="glass-card flex-1">
+        <div class="card-header">
+          <h3><i class="fa-solid fa-chart-column accent-orange"></i> ENVIRONMENTAL RISK MATRIX</h3>
+          <span class="badge badge-orange">Live Metrics</span>
+        </div>
+        <div class="risk-matrix-list">
+          <div class="risk-bar-group">
+            <div class="risk-info"><span>Degradation Risk</span><span class="risk-score" id="matrix-deg-label">0%</span></div>
+            <div class="progress-bg"><div class="progress-fill green" id="matrix-deg-bar" style="width:0%;"></div></div>
+          </div>
+          <div class="risk-bar-group">
+            <div class="risk-info"><span>Dissolution Risk</span><span class="risk-score" id="matrix-dis-label">0%</span></div>
+            <div class="progress-bg"><div class="progress-fill yellow" id="matrix-dis-bar" style="width:0%;"></div></div>
+          </div>
+          <div class="risk-bar-group">
+            <div class="risk-info"><span>Environmental Stress Risk</span><span class="risk-score" id="matrix-env-label">0%</span></div>
+            <div class="progress-bg"><div class="progress-fill orange" id="matrix-env-bar" style="width:0%;"></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="glass-card full-width mt-4">
+      <div class="card-header">
         <div>
-          <h1 class="page-title">3D DIGITAL TWIN SIMULATION</h1>
-          <p class="page-subtitle">Real-time Molecular & Physical Formulation Digital Twin Visualization</p>
+          <h3><i class="fa-solid fa-chart-line accent-blue"></i> 24-MONTH PREDICTIVE STABILITY TIMELINE</h3>
+          <p class="card-subtitle">AI Ensemble Model (LSTM + XGBoost + Bayesian NN) with 95% Confidence Band</p>
         </div>
-        <div class="page-actions">
-          <button class="btn btn-outline" id="reset-3d-cam-btn">
-            <i class="fa-solid fa-eye"></i> Reset Camera
-          </button>
-          <button class="btn btn-primary" id="toggle-wireframe-btn">
-            <i class="fa-solid fa-cubes"></i> Toggle Mesh
-          </button>
+        <div class="chart-controls">
+          <span class="legend-pill cyan"><span class="pill-dot"></span> Mean Stability</span>
+          <span class="legend-pill purple"><span class="pill-dot dashed"></span> 95% CI Interval</span>
+        </div>
+      </div>
+      <div class="chart-container"><canvas id="dashboard-stability-chart"></canvas></div>
+    </div>
+
+    <div class="dashboard-row mt-4">
+      <div class="glass-card flex-1">
+        <div class="card-header">
+          <h3><i class="fa-solid fa-lightbulb accent-purple"></i> AI INSIGHTS &amp; RECOMMENDATIONS</h3>
+          <span class="badge badge-purple">Llama 3 + Bayesian</span>
+        </div>
+        <div class="insights-list" id="dashboard-insights-container">
+          <p style="color:var(--text-muted);font-size:0.85rem;">No insights yet. Run a prediction or add a batch.</p>
         </div>
       </div>
 
-      <div class="digital-twin-layout">
-        <!-- 3D Canvas Viewport -->
-        <div class="glass-card viewport-card">
-          <div class="viewport-overlay">
-            <div class="hud-item">
-              <span class="hud-label">FORMULATION ID</span>
-              <strong id="hud-formulation-name">Ibuprofen 400mg Tablet</strong>
-            </div>
-            <div class="hud-item">
-              <span class="hud-label">ROTATION SPEED</span>
-              <strong id="hud-rot-val">1.0x</strong>
-            </div>
-            <div class="hud-item">
-              <span class="hud-label">DEGRADATION STATE</span>
-              <strong class="text-green" id="hud-state-val">INTACT (0.2%)</strong>
-            </div>
-          </div>
-          
-          <div id="three-viewport"></div>
-
-          <div class="viewport-controls-bottom">
-            <button class="v-btn active" id="btn-mode-solid"><i class="fa-solid fa-capsules"></i> Solid Tablet</button>
-            <button class="v-btn" id="btn-mode-molecule"><i class="fa-solid fa-circle-nodes"></i> Active Molecule</button>
-            <button class="v-btn" id="btn-mode-dissolution"><i class="fa-solid fa-droplet"></i> Dissolution Aura</button>
-          </div>
+      <div class="glass-card flex-1">
+        <div class="card-header">
+          <h3><i class="fa-solid fa-box-archive accent-cyan"></i> RECENT FORMULATION BATCHES</h3>
+          <a href="batches.html" class="btn-text" style="text-decoration:none;">View All →</a>
         </div>
-
-        <!-- Environmental Controls Panel -->
-        <div class="glass-card controls-card">
-          <div class="card-header">
-            <h3><i class="fa-solid fa-sliders accent-cyan"></i> STRESS SIMULATOR</h3>
-            <span class="badge badge-cyan">Real-time Twin</span>
-          </div>
-
-          <div class="control-group">
-            <label>TEMPERATURE (°C): <span class="val-highlight" id="twin-temp-val">25 °C</span></label>
-            <input type="range" id="twin-temp-slider" min="5" max="60" value="25" step="1">
-            <div class="range-labels"><span>5°C (Cold)</span><span>25°C (Ambient)</span><span>60°C (Accelerated)</span></div>
-          </div>
-
-          <div class="control-group">
-            <label>HUMIDITY (%RH): <span class="val-highlight" id="twin-humid-val">60 %RH</span></label>
-            <input type="range" id="twin-humid-slider" min="10" max="95" value="60" step="1">
-            <div class="range-labels"><span>10% (Dry)</span><span>60% (Zone II)</span><span>95% (Extreme)</span></div>
-          </div>
-
-          <div class="control-group">
-            <label>pH LEVEL: <span class="val-highlight" id="twin-ph-val">pH 7.0</span></label>
-            <input type="range" id="twin-ph-slider" min="1.0" max="12.0" value="7.0" step="0.1">
-            <div class="range-labels"><span>1.0 (Acidic)</span><span>7.0 (Neutral)</span><span>12.0 (Basic)</span></div>
-          </div>
-
-          <div class="control-group">
-            <label>SIMULATED TIME ELAPSED: <span class="val-highlight" id="twin-months-val">12 Months</span></label>
-            <input type="range" id="twin-months-slider" min="0" max="36" value="12" step="1">
-            <div class="range-labels"><span>0 Mo</span><span>12 Mo</span><span>24 Mo</span><span>36 Mo</span></div>
-          </div>
-
-          <div class="twin-telemetry-box">
-            <h4><i class="fa-solid fa-bolt accent-yellow"></i> LIVE TWIN TELEMETRY</h4>
-            <div class="telemetry-grid">
-              <div><span>API Potency</span><strong class="text-green" id="tele-potency">98.4%</strong></div>
-              <div><span>Impurity A</span><strong class="text-cyan" id="tele-impurity">0.05%</strong></div>
-              <div><span>Disintegration</span><strong class="text-blue" id="tele-disint">4.2 min</strong></div>
-              <div><span>Water Content</span><strong class="text-purple" id="tele-water">0.18%</strong></div>
-            </div>
-          </div>
+        <div class="recent-batches-list" id="dashboard-batches-container">
+          <p style="color:var(--text-muted);font-size:0.85rem;">No batches created yet.</p>
         </div>
       </div>
-    </section>
+    </div>
 
-    <!-- ==================== PREDICTIONS TAB ==================== -->
-    <section id="tab-predictions" class="tab-page">
-      <div class="page-header">
+    <div class="glass-card full-width mt-4">
+      <div class="card-header">
         <div>
-          <h1 class="page-title">AI STABILITY PREDICTOR</h1>
-          <p class="page-subtitle">Multi-Model Machine Learning Ensemble Stability & Degradation Predictor</p>
+          <h3><i class="fa-solid fa-clock-rotate-left accent-cyan"></i> REAL-TIME ACTIVITY &amp; SYNC HISTORY</h3>
+          <p class="card-subtitle">Live feed across Web &amp; Flutter Android App (Predictions, Batches, Simulations, Reports, Llama 3)</p>
         </div>
+        <span class="badge badge-green" id="history-live-badge"><i class="fa-solid fa-bolt"></i> LIVE SYNC</span>
       </div>
-
-      <div class="predictions-layout">
-        <!-- Input Form -->
-        <div class="glass-card form-card">
-          <div class="card-header">
-            <h3><i class="fa-solid fa-vial-circle-check accent-cyan"></i> FORMULATION PARAMETERS</h3>
-          </div>
-
-          <form id="prediction-form" class="pred-form">
-            <div class="form-row">
-              <div class="form-group flex-1">
-                <label for="drug-name">DRUG / ACTIVE INGREDIENT</label>
-                <select id="drug-name" class="form-control">
-                  <option value="Ibuprofen">Ibuprofen (NSAID)</option>
-                  <option value="Metformin">Metformin HCl (Antidiabetic)</option>
-                  <option value="Amlodipine">Amlodipine Besylate (Antihypertensive)</option>
-                  <option value="Atorvastatin">Atorvastatin Calcium (Statin)</option>
-                  <option value="Paracetamol">Paracetamol / Acetaminophen</option>
-                  <option value="Aspirin">Acetylsalicylic Acid (Aspirin)</option>
-                  <option value="Omeprazole">Omeprazole (PPI)</option>
-                  <option value="Amoxicillin">Amoxicillin (Antibiotic)</option>
-                </select>
-              </div>
-
-              <div class="form-group flex-1">
-                <label for="dosage-form">DOSAGE FORM</label>
-                <select id="dosage-form" class="form-control">
-                  <option value="Tablet">Film-Coated Tablet</option>
-                  <option value="Capsule">Hard Gelatin Capsule</option>
-                  <option value="Extended Release">Extended Release Tablet</option>
-                  <option value="Oral Suspension">Oral Liquid Suspension</option>
-                </select>
-              </div>
-            </div>
-
-            <div class="form-row">
-              <div class="form-group flex-1">
-                <label>DRUG LOAD (%): <span id="pred-load-disp" class="val-highlight">40%</span></label>
-                <input type="range" id="drug-load" min="5" max="90" value="40" step="1">
-              </div>
-              <div class="form-group flex-1">
-                <label>STRENGTH (mg): <span id="pred-strength-disp" class="val-highlight">400 mg</span></label>
-                <input type="range" id="strength-mg" min="10" max="1000" value="400" step="10">
-              </div>
-            </div>
-
-            <div class="form-row">
-              <div class="form-group flex-1">
-                <label>TEMPERATURE (°C): <span id="pred-temp-disp" class="val-highlight">25 °C</span></label>
-                <input type="range" id="pred-temp" min="5" max="50" value="25" step="1">
-              </div>
-              <div class="form-group flex-1">
-                <label>HUMIDITY (%RH): <span id="pred-humid-disp" class="val-highlight">60 %RH</span></label>
-                <input type="range" id="pred-humidity" min="20" max="90" value="60" step="1">
-              </div>
-            </div>
-
-            <div class="form-row">
-              <div class="form-group flex-1">
-                <label for="packaging-type">PACKAGING TYPE</label>
-                <select id="packaging-type" class="form-control">
-                  <option value="Blister">PVC/PVDC Aluminium Blister</option>
-                  <option value="Alu-Alu">Alu-Alu Cold Formed Blister</option>
-                  <option value="HDPE Bottle">HDPE Bottle with Desiccant</option>
-                  <option value="Glass Vial">Amber Glass Vial</option>
-                </select>
-              </div>
-              <div class="form-group flex-1">
-                <label for="ich-zone">ICH CLIMATE ZONE</label>
-                <select id="ich-zone" class="form-control">
-                  <option value="I">Zone I (Temperate: 21°C/45%RH)</option>
-                  <option value="II" selected>Zone II (Subtropical: 25°C/60%RH)</option>
-                  <option value="III">Zone III (Hot/Dry: 30°C/35%RH)</option>
-                  <option value="IVa">Zone IVa (Hot/Humid: 30°C/65%RH)</option>
-                  <option value="IVb">Zone IVb (Hot/Very Humid: 30°C/75%RH)</option>
-                </select>
-              </div>
-            </div>
-
-            <button type="submit" class="btn btn-primary btn-block btn-lg" id="run-prediction-btn">
-              <i class="fa-solid fa-brain"></i> RUN ENSEMBLE AI PREDICTION
-            </button>
-          </form>
-        </div>
-
-        <!-- Results Display Panel -->
-        <div class="glass-card result-card">
-          <div class="card-header">
-            <h3><i class="fa-solid fa-chart-pie accent-purple"></i> PREDICTION RESULTS & EXPLANATION</h3>
-            <span class="badge badge-green" id="pred-status-badge">AI Ready</span>
-          </div>
-
-          <div class="pred-results-content" id="pred-results-box">
-            <div class="empty-state">
-              <i class="fa-solid fa-wand-magic-sparkles empty-icon"></i>
-              <h3>Ready to Predict</h3>
-              <p>Configure parameters on the left and click "RUN ENSEMBLE AI PREDICTION" to generate ML stability models.</p>
-            </div>
-          </div>
-        </div>
+      <div class="table-responsive">
+        <table class="cyber-table">
+          <thead>
+            <tr>
+              <th>MODULE</th>
+              <th>EVENT</th>
+              <th>DETAILS</th>
+              <th>TIME</th>
+            </tr>
+          </thead>
+          <tbody id="dashboard-history-tbody">
+            <tr><td colspan="4" style="text-align:center;padding:2rem;color:var(--text-muted);">No workspace history yet. Create a batch, run a prediction, or chat with Llama 3.</td></tr>
+          </tbody>
+        </table>
       </div>
-    </section>
-
-    <!-- ==================== BATCHES TAB ==================== -->
-    <section id="tab-batches" class="tab-page">
-      <div class="page-header">
-        <div>
-          <h1 class="page-title">BATCH MANAGEMENT</h1>
-          <p class="page-subtitle">Track, Filter, and Monitor Formulation Batches</p>
-        </div>
-        <div class="page-actions">
-          <button class="btn btn-primary" id="open-add-batch-modal">
-            <i class="fa-solid fa-plus"></i> Add New Batch
-          </button>
-        </div>
-      </div>
-
-      <div class="glass-card full-width">
-        <div class="table-toolbar">
-          <div class="search-box">
-            <i class="fa-solid fa-magnifying-glass"></i>
-            <input type="text" id="batch-search-input" placeholder="Search batch ID, drug name...">
-          </div>
-
-          <div class="filter-group">
-            <button class="filter-chip active" data-status="ALL">ALL</button>
-            <button class="filter-chip" data-status="active">ACTIVE</button>
-            <button class="filter-chip" data-status="review">REVIEW</button>
-            <button class="filter-chip" data-status="passed">PASSED</button>
-            <button class="filter-chip" data-status="failed">FAILED</button>
-          </div>
-        </div>
-
-        <div class="table-responsive">
-          <table class="cyber-table">
-            <thead>
-              <tr>
-                <th>BATCH ID</th>
-                <th>DRUG FORMULATION</th>
-                <th>STRENGTH</th>
-                <th>PACKAGING</th>
-                <th>STABILITY SCORE</th>
-                <th>DEGRADATION RISK</th>
-                <th>STATUS</th>
-                <th>ACTIONS</th>
-              </tr>
-            </thead>
-            <tbody id="batch-table-body">
-              <!-- Dynamic batch rows -->
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-
-    <!-- ==================== MONTE CARLO SIMULATION TAB ==================== -->
-    <section id="tab-simulation" class="tab-page">
-      <div class="page-header">
-        <div>
-          <h1 class="page-title">MONTE CARLO STOCHASTIC ENGINE</h1>
-          <p class="page-subtitle">1,000+ Iteration Probabilistic Environmental Uncertainty Simulation</p>
-        </div>
-        <div class="page-actions">
-          <button class="btn btn-primary" id="run-sim-btn">
-            <i class="fa-solid fa-play"></i> Run Simulation
-          </button>
-        </div>
-      </div>
-
-      <div class="dashboard-row">
-        <!-- Setup Glass Card -->
-        <div class="glass-card flex-1">
-          <div class="card-header">
-            <h3><i class="fa-solid fa-sliders accent-purple"></i> STOCHASTIC PARAMETERS</h3>
-          </div>
-
-          <div class="control-group">
-            <label>NUMBER OF ITERATIONS: <span class="val-highlight" id="sim-iter-val">1,000</span></label>
-            <input type="range" id="sim-iter-slider" min="100" max="5000" value="1000" step="100">
-          </div>
-
-          <div class="control-group">
-            <label>TEMP MEAN (°C): <span class="val-highlight" id="sim-tmean-val">25.0 °C</span></label>
-            <input type="range" id="sim-tmean-slider" min="10" max="45" value="25.0" step="0.5">
-          </div>
-
-          <div class="control-group">
-            <label>TEMP STD DEV (σ): <span class="val-highlight" id="sim-tstd-val">±2.0 °C</span></label>
-            <input type="range" id="sim-tstd-slider" min="0.1" max="5.0" value="2.0" step="0.1">
-          </div>
-
-          <div class="control-group">
-            <label>HUMIDITY MEAN (%RH): <span class="val-highlight" id="sim-hmean-val">60 %RH</span></label>
-            <input type="range" id="sim-hmean-slider" min="30" max="85" value="60" step="1">
-          </div>
-
-          <div class="control-group">
-            <label>HUMIDITY STD DEV (σ): <span class="val-highlight" id="sim-hstd-val">±5.0 %RH</span></label>
-            <input type="range" id="sim-hstd-slider" min="0.5" max="10.0" value="5.0" step="0.5">
-          </div>
-        </div>
-
-        <!-- Simulation Histogram Viewport -->
-        <div class="glass-card flex-2">
-          <div class="card-header">
-            <h3><i class="fa-solid fa-chart-simple accent-cyan"></i> SHELF LIFE PROBABILITY DISTRIBUTION</h3>
-            <span class="badge badge-cyan" id="sim-status-badge">1000 Runs Completed</span>
-          </div>
-
-          <div class="sim-metrics-header">
-            <div class="sim-metric">
-              <span>P5 (Conservative)</span>
-              <strong class="text-orange" id="sim-p5">14.2 Mo</strong>
-            </div>
-            <div class="sim-metric">
-              <span>P50 (Median)</span>
-              <strong class="text-cyan" id="sim-p50">18.5 Mo</strong>
-            </div>
-            <div class="sim-metric">
-              <span>P95 (Optimistic)</span>
-              <strong class="text-green" id="sim-p95">22.8 Mo</strong>
-            </div>
-            <div class="sim-metric">
-              <span>Std Deviation (σ)</span>
-              <strong class="text-purple" id="sim-std">2.1 Mo</strong>
-            </div>
-          </div>
-
-          <div class="chart-container">
-            <canvas id="sim-histogram-chart"></canvas>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- ==================== ADMIN & METRICS TAB ==================== -->
-    <section id="tab-admin" class="tab-page">
-      <div class="page-header">
-        <div>
-          <h1 class="page-title">SYSTEM ADMIN & AI METRICS</h1>
-          <p class="page-subtitle">Model Retraining, Performance Analytics & System Health</p>
-        </div>
-        <div class="page-actions">
-          <button class="btn btn-primary" id="retrain-all-btn">
-            <i class="fa-solid fa-arrows-rotate"></i> Retrain AI Models
-          </button>
-        </div>
-      </div>
-
-      <div class="dashboard-row">
-        <div class="glass-card flex-1">
-          <div class="card-header">
-            <h3><i class="fa-solid fa-microchip accent-cyan"></i> AI MODEL ACCURACY METRICS</h3>
-          </div>
-          <div class="table-responsive">
-            <table class="cyber-table">
-              <thead>
-                <tr>
-                  <th>MODEL NAME</th>
-                  <th>MAE</th>
-                  <th>RMSE</th>
-                  <th>R² SCORE</th>
-                  <th>STATUS</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td><i class="fa-solid fa-network-wired text-cyan"></i> LSTM Deep Recurrent</td>
-                  <td>0.82 Mo</td>
-                  <td>1.14 Mo</td>
-                  <td><strong class="text-green">0.943</strong></td>
-                  <td><span class="badge badge-green">Active</span></td>
-                </tr>
-                <tr>
-                  <td><i class="fa-solid fa-tree text-green"></i> XGBoost Regressor</td>
-                  <td>0.91 Mo</td>
-                  <td>1.28 Mo</td>
-                  <td><strong class="text-green">0.927</strong></td>
-                  <td><span class="badge badge-green">Active</span></td>
-                </tr>
-                <tr>
-                  <td><i class="fa-solid fa-brain text-purple"></i> Bayesian Neural Net</td>
-                  <td>0.88 Mo</td>
-                  <td>1.20 Mo</td>
-                  <td><strong class="text-green">0.935</strong></td>
-                  <td><span class="badge badge-green">Active</span></td>
-                </tr>
-                <tr>
-                  <td><i class="fa-solid fa-diagram-project text-blue"></i> GRU Sequential</td>
-                  <td>0.94 Mo</td>
-                  <td>1.32 Mo</td>
-                  <td><strong class="text-green">0.918</strong></td>
-                  <td><span class="badge badge-green">Active</span></td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <div class="glass-card flex-1">
-          <div class="card-header">
-            <h3><i class="fa-solid fa-server accent-green"></i> CLOUD & DATABASE STATUS</h3>
-          </div>
-          <div class="system-status-list">
-            <div class="status-item">
-              <div class="status-icon green"><i class="fa-solid fa-database"></i></div>
-              <div class="status-details">
-                <strong>MongoDB Atlas Cluster</strong>
-                <span>cluster0.x0fbvda.mongodb.net (Connected)</span>
-              </div>
-              <span class="status-pill green">Online</span>
-            </div>
-
-            <div class="status-item">
-              <div class="status-icon blue"><i class="fa-solid fa-cloud"></i></div>
-              <div class="status-details">
-                <strong>Render Backend Service</strong>
-                <span>https://pharmatwin-tpee.onrender.com</span>
-              </div>
-              <span class="status-pill blue">Operational</span>
-            </div>
-
-            <div class="status-item">
-              <div class="status-icon purple"><i class="fa-solid fa-shield-cat"></i></div>
-              <div class="status-details">
-                <strong>Firebase Authentication</strong>
-                <span>Dual-Token JWT Verification Active</span>
-              </div>
-              <span class="status-pill purple">Secured</span>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
+    </div>
   </main>
 
-  <!-- Floating AI Assistant Floating Action Button -->
-  <button class="fab-chat" id="open-chat-fab" title="Open PharmaTwin AI Assistant">
-    <i class="fa-solid fa-comment-dots"></i>
-  </button>
+  <div id="floating-chat-host"></div>
 
-  <!-- AI Assistant Chat Drawer / Modal -->
-  <div class="chat-drawer" id="chat-drawer">
-    <div class="chat-header">
-      <div class="chat-header-title">
-        <i class="fa-solid fa-sparkles accent-cyan"></i>
-        <span>PHARMATWIN AI ASSISTANT</span>
-      </div>
-      <button class="chat-close-btn" id="close-chat-btn"><i class="fa-solid fa-xmark"></i></button>
-    </div>
+  <script src="core.js?v=6"></script>
+  <script>
+    let dashboardChart = null;
 
-    <div class="chat-messages" id="chat-messages-container">
-      <div class="message assistant">
-        <div class="msg-avatar"><i class="fa-solid fa-robot"></i></div>
-        <div class="msg-body">
-          <p>Hello! 👋 I'm the PharmaTwin AI Assistant.</p>
-          <p>I can help you with drug information, predict stability, find alternatives, and answer formulation queries!</p>
-          <div class="quick-suggestions">
-            <button onclick="sendQuickMessage('What is Ibuprofen used for?')">Ibuprofen Info</button>
-            <button onclick="sendQuickMessage('Predict stability of Metformin at 40°C')">Predict Stability</button>
-            <button onclick="sendQuickMessage('Alternatives to Aspirin')">Drug Alternatives</button>
-          </div>
-        </div>
-      </div>
-    </div>
+    function initChart() {
+      const ctx = document.getElementById('dashboard-stability-chart').getContext('2d');
+      const labels = Array.from({ length: 25 }, (_, i) => `M${i}`);
+      const cyanGrad = ctx.createLinearGradient(0, 0, 0, 300);
+      cyanGrad.addColorStop(0, 'rgba(0, 245, 255, 0.3)');
+      cyanGrad.addColorStop(1, 'rgba(0, 245, 255, 0.0)');
 
-    <div class="chat-input-area">
-      <input type="text" id="chat-input-field" placeholder="Ask about stability, formulations, drugs...">
-      <button id="send-chat-btn"><i class="fa-solid fa-paper-plane"></i></button>
-    </div>
-  </div>
+      dashboardChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels,
+          datasets: [
+            { label: 'Mean Predicted Stability', data: [], borderColor: '#00F5FF', borderWidth: 3, backgroundColor: cyanGrad, fill: true, tension: 0.3, pointRadius: 3 },
+            { label: '95% CI Upper Bound', data: [], borderColor: 'rgba(123, 47, 255, 0.5)', borderWidth: 1.5, borderDash: [5, 5], pointRadius: 0, fill: false },
+            { label: '95% CI Lower Bound', data: [], borderColor: 'rgba(123, 47, 255, 0.5)', borderWidth: 1.5, borderDash: [5, 5], pointRadius: 0, fill: false }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            x: { grid: { color: 'rgba(74, 144, 217, 0.1)' }, ticks: { color: '#8BAAC8', font: { family: 'Space Mono', size: 10 } } },
+            y: { min: 0, max: 1.05, grid: { color: 'rgba(74, 144, 217, 0.1)' }, ticks: { color: '#8BAAC8', font: { family: 'Space Mono', size: 10 }, callback: (v) => `${(v * 100).toFixed(0)}%` } }
+          }
+        }
+      });
+    }
 
-  <!-- Add Batch Modal -->
-  <div class="modal-backdrop" id="add-batch-modal">
-    <div class="modal-card">
-      <div class="modal-header">
-        <h3><i class="fa-solid fa-box-archive accent-cyan"></i> ADD NEW FORMULATION BATCH</h3>
-        <button class="modal-close" id="close-modal-btn"><i class="fa-solid fa-xmark"></i></button>
-      </div>
+    async function loadDashboard() {
+      const res = await PharmaCore.apiFetch('/dashboard/summary');
+      if (!res.ok) return;
+      const data = await res.json();
 
-      <form id="add-batch-form">
-        <div class="form-group">
-          <label>DRUG NAME</label>
-          <input type="text" id="new-batch-drug" class="form-control" placeholder="e.g. Paracetamol 500mg" required>
-        </div>
+      const hasData = (data.total_batches || 0) > 0 || (data.recent_predictions || 0) > 0;
+      const stabilityPct = (Number(data.stability_score || 0) * 100).toFixed(1);
 
-        <div class="form-row">
-          <div class="form-group flex-1">
-            <label>STRENGTH (mg)</label>
-            <input type="number" id="new-batch-strength" class="form-control" value="500" required>
-          </div>
-          <div class="form-group flex-1">
-            <label>BATCH SIZE (kg)</label>
-            <input type="number" id="new-batch-size" class="form-control" value="100" required>
-          </div>
-        </div>
+      document.getElementById('kpi-stability-score').innerText = hasData ? `${stabilityPct}%` : '--';
+      document.getElementById('kpi-shelf-life').innerHTML = hasData && data.shelf_life_months > 0 ? `${Number(data.shelf_life_months).toFixed(1)} <span class="unit">Mo</span>` : `-- <span class="unit">Mo</span>`;
+      document.getElementById('kpi-degradation-risk').innerText = hasData ? `${(Number(data.degradation_risk || 0) * 100).toFixed(1)}%` : '--';
+      document.getElementById('kpi-confidence').innerText = data.confidence > 0 ? `${(Number(data.confidence) * 100).toFixed(0)}%` : '--';
 
-        <div class="form-group">
-          <label>PACKAGING TYPE</label>
-          <select id="new-batch-pack" class="form-control">
-            <option value="Blister">PVC/PVDC Blister</option>
-            <option value="Alu-Alu">Alu-Alu Cold Formed</option>
-            <option value="HDPE Bottle">HDPE Bottle</option>
-          </select>
-        </div>
+      document.getElementById('kpi-stability-sub').innerText = hasData ? 'Live average' : 'Awaiting data';
+      document.getElementById('kpi-shelf-sub').innerText = hasData ? 'Mean shelf life' : 'Awaiting prediction';
+      document.getElementById('kpi-risk-sub').innerText = hasData ? 'Calculated risk' : 'No runs yet';
 
-        <div class="modal-footer">
-          <button type="button" class="btn btn-outline" id="cancel-modal-btn">Cancel</button>
-          <button type="submit" class="btn btn-primary">Create Batch</button>
-        </div>
-      </form>
-    </div>
-  </div>
+      document.getElementById('metric-active-batches').innerText = data.active_batches ?? 0;
+      document.getElementById('metric-total-batches').innerText = data.total_batches ?? 0;
+      document.getElementById('metric-total-predictions').innerText = data.recent_predictions ?? 0;
 
-  <script src="app.js"></script>
+      document.getElementById('gauge-val-display').innerText = hasData ? `${stabilityPct}%` : '0.0%';
+      document.getElementById('gauge-lbl-display').innerText = !hasData ? 'NO DATA' : (data.stability_score >= 0.8 ? 'EXCELLENT' : data.stability_score >= 0.6 ? 'MODERATE' : 'AT RISK');
+      document.getElementById('gauge-arc').setAttribute('stroke-dashoffset', (251 * (1 - PharmaCore.clampVal(hasData ? data.stability_score : 0, 0, 1))).toFixed(0));
+
+      const degPct = Math.round((data.degradation_risk || 0) * 100);
+      const disPct = Math.round((data.dissolution_risk || 0) * 100);
+      const envPct = Math.round((data.environmental_risk || 0) * 100);
+      document.getElementById('matrix-deg-label').innerText = `${degPct}%`;
+      document.getElementById('matrix-deg-bar').style.width = `${degPct}%`;
+      document.getElementById('matrix-dis-label').innerText = `${disPct}%`;
+      document.getElementById('matrix-dis-bar').style.width = `${disPct}%`;
+      document.getElementById('matrix-env-label').innerText = `${envPct}%`;
+      document.getElementById('matrix-env-bar').style.width = `${envPct}%`;
+
+      if (dashboardChart) {
+        const tl = Array.isArray(data.stability_timeline) ? data.stability_timeline : [];
+        dashboardChart.data.datasets[0].data = tl;
+        dashboardChart.data.datasets[1].data = tl.length ? (data.stability_upper || tl) : [];
+        dashboardChart.data.datasets[2].data = tl.length ? (data.stability_lower || tl) : [];
+        dashboardChart.update();
+      }
+
+      const insBox = document.getElementById('dashboard-insights-container');
+      const insights = Array.isArray(data.ai_insights) ? data.ai_insights : [];
+      insBox.innerHTML = insights.length
+        ? insights.map((i) => `<div class="insight-card ${i.severity === 'warning' || i.severity === 'critical' ? 'warning' : 'normal'}"><h4>${PharmaCore.escapeHtml(i.title)}</h4><p>${PharmaCore.escapeHtml(i.description || '')}</p></div>`).join('')
+        : '<p style="color:var(--text-muted);font-size:0.85rem;">No insights yet. Run a prediction or add a batch.</p>';
+
+      const batchBox = document.getElementById('dashboard-batches-container');
+      const batches = Array.isArray(data.recent_batches) ? data.recent_batches : [];
+      batchBox.innerHTML = batches.length
+        ? batches.slice(0, 4).map((b) => `<div class="batch-row-item"><div class="batch-info"><strong>${PharmaCore.escapeHtml(b.batchId)}</strong><span>${PharmaCore.escapeHtml(b.formulation)}</span></div><div><span class="status-tag ${PharmaCore.escapeHtml((b.status || 'active').toLowerCase())}">${PharmaCore.escapeHtml((b.status || 'ACTIVE').toUpperCase())}</span></div></div>`).join('')
+        : '<p style="color:var(--text-muted);font-size:0.85rem;">No batches created yet.</p>';
+
+      if (data.llama_status) PharmaCore.updateLlamaBadge(data.llama_status);
+      if (data.connected_clients) PharmaCore.updateSyncBadge(true, data.connected_clients);
+    }
+
+    async function loadLiveHistory() {
+      const res = await PharmaCore.apiFetch('/sync/history?limit=15');
+      if (!res.ok) return;
+      const payload = await res.json();
+      const items = Array.isArray(payload.items) ? payload.items : [];
+      const tbody = document.getElementById('dashboard-history-tbody');
+      document.getElementById('history-live-badge').innerText = `${items.length} Events Live`;
+      if (!items.length) {
+        tbody.innerHTML = '<tr><td colspan="4" style="text-align:center;padding:2rem;color:var(--text-muted);">No workspace history yet. Create a batch, run a prediction, or chat with Llama 3.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = items.map((it) => `
+        <tr>
+          <td><span class="badge badge-cyan">${PharmaCore.escapeHtml(it.badge || 'SYNC')}</span></td>
+          <td><strong>${PharmaCore.escapeHtml(it.title || '')}</strong></td>
+          <td style="color:var(--text-secondary);">${PharmaCore.escapeHtml(it.subtitle || '')}</td>
+          <td style="white-space:nowrap;">${PharmaCore.escapeHtml(PharmaCore.formatTimestamp(it.created_at))}</td>
+        </tr>
+      `).join('');
+    }
+
+    document.addEventListener('DOMContentLoaded', async () => {
+      PharmaCore.initParticleCanvas();
+      if (!(await PharmaCore.requireAuth())) return;
+      PharmaCore.mountAppShell('dashboard');
+      initChart();
+      document.getElementById('refresh-dashboard-btn')?.addEventListener('click', () => {
+        loadDashboard();
+        loadLiveHistory();
+      });
+
+      await Promise.allSettled([PharmaCore.checkApiHealth(), loadDashboard(), loadLiveHistory()]);
+      PharmaCore.initRealtimeSync((msg) => {
+        if (['batch_created', 'batch_updated', 'batch_deleted', 'prediction_created', 'simulation_completed', 'report_generated', 'chat_message', 'dashboard_updated', 'ai_retrained', 'sync_connected'].includes(msg.type)) {
+          loadDashboard();
+          loadLiveHistory();
+          if (msg.type === 'batch_created') PharmaCore.showToast('New batch synced in real time');
+          if (msg.type === 'prediction_created') PharmaCore.showToast('New AI prediction synced');
+          if (msg.type === 'simulation_completed') PharmaCore.showToast('Simulation synced in real time');
+          if (msg.type === 'report_generated') PharmaCore.showToast('Report synced in real time');
+        }
+      });
+    });
+  </script>
 </body>
 </html>

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,9 +6,9 @@ import 'package:percent_indicator/percent_indicator.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
+import '../../../../core/network/realtime_sync_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/providers/auth_provider.dart';
-import '../../../../core/constants/app_constants.dart';
 import '../../../../shared/widgets/glass_card.dart';
 import '../../../../shared/widgets/particle_background.dart';
 
@@ -35,17 +36,45 @@ class _PredictionsScreenState extends ConsumerState<PredictionsScreen>
   Map<String, dynamic>? _predictionResult;
   List<dynamic>? _alternatives;
   bool _isLoadingAlternatives = false;
+  List<Map<String, dynamic>> _history = [];
+  StreamSubscription<Map<String, dynamic>>? _syncSub;
 
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 3, vsync: this);
+    _loadHistory();
+    _syncSub = ref.read(realtimeSyncProvider.notifier).events.listen((event) {
+      final type = event['type']?.toString() ?? '';
+      if ((type == 'prediction_created' || type == 'sync_connected') && mounted) {
+        _loadHistory();
+        if (type == 'prediction_created' && event['payload'] is Map && !_isRunningPrediction) {
+          setState(() {
+            _predictionResult = Map<String, dynamic>.from(event['payload'] as Map);
+          });
+        }
+      }
+    });
   }
 
   @override
   void dispose() {
+    _syncSub?.cancel();
     _tabController.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadHistory() async {
+    try {
+      final resp = await ref.read(apiClientProvider).get('/predictions/');
+      if (resp.data is List && mounted) {
+        setState(() {
+          _history = List<dynamic>.from(resp.data as List)
+              .map((e) => Map<String, dynamic>.from(e as Map))
+              .toList();
+        });
+      }
+    } catch (_) {}
   }
 
   @override
@@ -351,12 +380,15 @@ class _PredictionsScreenState extends ConsumerState<PredictionsScreen>
       );
     }
 
-    final shelfLife = _predictionResult!['shelf_life_months'] as double;
-    final lower = _predictionResult!['shelf_life_lower'] as double;
-    final upper = _predictionResult!['shelf_life_upper'] as double;
-    final risk = _predictionResult!['degradation_risk'] as double;
-    final explanation = _predictionResult!['explanation'] as String;
-    final featureImp = _predictionResult!['feature_importance'] as Map<String, dynamic>;
+    final shelfLife = ((_predictionResult!['shelf_life_months'] ?? 0) as num).toDouble();
+    final lower = ((_predictionResult!['shelf_life_lower'] ?? 0) as num).toDouble();
+    final upper = ((_predictionResult!['shelf_life_upper'] ?? 0) as num).toDouble();
+    final risk = ((_predictionResult!['degradation_risk'] ?? 0) as num).toDouble().clamp(0.0, 1.0);
+    final explanation = _predictionResult!['explanation']?.toString() ?? '';
+    final aiProvider = _predictionResult!['ai_provider']?.toString() ?? 'PharmaTwin Ensemble + Llama 3';
+    final featureImp = _predictionResult!['feature_importance'] is Map
+        ? Map<String, dynamic>.from(_predictionResult!['feature_importance'] as Map)
+        : <String, dynamic>{};
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
@@ -391,6 +423,14 @@ class _PredictionsScreenState extends ConsumerState<PredictionsScreen>
                               fontSize: 13,
                               color: AppTheme.neonGreen,
                               letterSpacing: 1,
+                            ),
+                          ),
+                          Text(
+                            aiProvider,
+                            style: const TextStyle(
+                              fontFamily: 'SpaceMono',
+                              fontSize: 9,
+                              color: AppTheme.neonCyan,
                             ),
                           ),
                           const SizedBox(height: 4),
@@ -615,7 +655,7 @@ class _PredictionsScreenState extends ConsumerState<PredictionsScreen>
                 const SizedBox(height: 20),
                 ...featureImp.entries.take(5).map((e) => _FeatureImportanceBar(
                   name: e.key,
-                  importance: e.value,
+                  importance: ((e.value ?? 0) as num).toDouble().clamp(0.0, 1.0),
                   color: AppTheme.neonPurple,
                 )),
               ],
@@ -661,9 +701,9 @@ class _PredictionsScreenState extends ConsumerState<PredictionsScreen>
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(alt['brand_name'] ?? 'Unknown', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                          Text('Generic: ${alt['generic_name']}', style: const TextStyle(color: AppTheme.textMuted, fontSize: 11)),
-                          Text('Class: ${(alt['pharm_class'] as List).join(", ")}', style: const TextStyle(color: AppTheme.neonCyan, fontSize: 10)),
+                          Text(alt['brand_name']?.toString() ?? 'Unknown', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                          Text('Generic: ${alt['generic_name'] ?? 'Unknown'}', style: const TextStyle(color: AppTheme.textMuted, fontSize: 11)),
+                          Text('Class: ${(alt['pharm_class'] is List ? (alt['pharm_class'] as List).join(", ") : "Therapeutic Class")}', style: const TextStyle(color: AppTheme.neonCyan, fontSize: 10)),
                         ],
                       ),
                     ),
@@ -677,21 +717,29 @@ class _PredictionsScreenState extends ConsumerState<PredictionsScreen>
   }
 
   Widget _buildHistoryTab() {
-    final predictions = [
-      ('PT-2024-A09', 'Ibuprofen 400mg', '18.2 months', 'LOW', AppTheme.neonGreen),
-      ('PT-2024-A08', 'Metformin 500mg', '14.7 months', 'MED', AppTheme.neonYellow),
-      ('PT-2024-A07', 'Amlodipine 5mg', '11.3 months', 'HIGH', AppTheme.neonRed),
-      ('PT-2024-A06', 'Atorvastatin 20mg', '22.1 months', 'LOW', AppTheme.neonGreen),
-      ('PT-2024-A05', 'Paracetamol 500mg', '19.8 months', 'LOW', AppTheme.neonGreen),
-    ];
+    if (_history.isEmpty) {
+      return const Center(
+        child: Text(
+          'No synced predictions yet. Run a prediction to start.',
+          style: TextStyle(color: AppTheme.textMuted, fontFamily: 'SpaceMono'),
+        ),
+      );
+    }
 
     return ListView.builder(
       padding: const EdgeInsets.all(16),
-      itemCount: predictions.length,
+      itemCount: _history.length,
       itemBuilder: (context, index) {
-        final p = predictions[index];
+        final item = _history[index];
+        final risk = ((item['degradation_risk'] ?? 0) as num).toDouble();
+        final shelf = ((item['shelf_life_months'] ?? 0) as num).toDouble();
+        final color = AppTheme.getRiskColor(risk);
+        final riskLabel = risk < 0.3 ? 'LOW' : (risk < 0.6 ? 'MED' : 'HIGH');
+        final idText = item['id']?.toString() ?? '';
+        final shortId = idText.length > 8 ? idText.substring(0, 8).toUpperCase() : idText;
+
         return GlassCard(
-          borderColor: p.$5.withOpacity(0.2),
+          borderColor: color.withValues(alpha: 0.2),
           child: Row(
             children: [
               Container(
@@ -699,10 +747,10 @@ class _PredictionsScreenState extends ConsumerState<PredictionsScreen>
                 height: 60,
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(2),
-                  color: p.$5,
+                  color: color,
                   boxShadow: [
                     BoxShadow(
-                        color: p.$5.withOpacity(0.4), blurRadius: 6),
+                        color: color.withValues(alpha: 0.4), blurRadius: 6),
                   ],
                 ),
               ),
@@ -711,7 +759,7 @@ class _PredictionsScreenState extends ConsumerState<PredictionsScreen>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(p.$1,
+                    Text('PRED-$shortId',
                         style: const TextStyle(
                           fontFamily: 'Orbitron',
                           fontSize: 12,
@@ -719,7 +767,7 @@ class _PredictionsScreenState extends ConsumerState<PredictionsScreen>
                           letterSpacing: 0.5,
                         )),
                     const SizedBox(height: 4),
-                    Text(p.$2,
+                    Text('${item['drug_name'] ?? 'Drug'} · ${item['dosage_form'] ?? 'Tablet'}',
                         style: const TextStyle(
                           fontFamily: 'SpaceMono',
                           fontSize: 11,
@@ -731,11 +779,11 @@ class _PredictionsScreenState extends ConsumerState<PredictionsScreen>
               Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  Text(p.$3,
+                  Text('${shelf.toStringAsFixed(1)} months',
                       style: TextStyle(
                         fontFamily: 'Orbitron',
                         fontSize: 13,
-                        color: p.$5,
+                        color: color,
                         fontWeight: FontWeight.bold,
                       )),
                   const SizedBox(height: 4),
@@ -744,14 +792,14 @@ class _PredictionsScreenState extends ConsumerState<PredictionsScreen>
                         horizontal: 8, vertical: 2),
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(4),
-                      color: p.$5.withOpacity(0.1),
-                      border: Border.all(color: p.$5.withOpacity(0.3)),
+                      color: color.withValues(alpha: 0.1),
+                      border: Border.all(color: color.withValues(alpha: 0.3)),
                     ),
-                    child: Text(p.$4,
+                    child: Text(riskLabel,
                         style: TextStyle(
                           fontFamily: 'SpaceMono',
                           fontSize: 9,
-                          color: p.$5,
+                          color: color,
                           letterSpacing: 1,
                         )),
                   ),
@@ -761,8 +809,8 @@ class _PredictionsScreenState extends ConsumerState<PredictionsScreen>
           ),
         )
             .animate()
-            .fadeIn(delay: Duration(milliseconds: 100 * index))
-            .slideX(begin: 0.1);
+            .fadeIn(delay: Duration(milliseconds: 60 * index))
+            .slideX(begin: 0.05);
       },
     );
   }
@@ -789,9 +837,10 @@ class _PredictionsScreenState extends ConsumerState<PredictionsScreen>
 
       if (mounted) {
         setState(() {
-          _predictionResult = response.data;
+          _predictionResult = Map<String, dynamic>.from(response.data as Map);
           _isRunningPrediction = false;
         });
+        _loadHistory();
         _tabController.animateTo(1);
         _fetchAlternatives();
       }

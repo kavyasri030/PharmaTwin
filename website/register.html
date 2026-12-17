@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Create Account | PharmaTwin AI</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Orbitron:wght@500;700;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <link rel="stylesheet" href="style.css?v=6">
+</head>
+<body class="bg-deep">
+  <canvas id="particle-canvas" class="bg-canvas"></canvas>
+  <div class="cyber-grid"></div>
+
+  <main class="auth-center-page">
+    <section class="auth-box glass-card">
+      <div class="auth-header-center">
+        <div class="auth-logo-mark">
+          <i class="fa-solid fa-user-plus"></i>
+        </div>
+        <div class="auth-brand-pill">PHARMATWIN AI</div>
+        <h1 class="auth-title">CREATE ACCOUNT</h1>
+        <p class="auth-subtitle">Register your profile before signing in</p>
+      </div>
+
+      <div id="auth-error" class="auth-error hidden"></div>
+
+      <form id="register-form" class="auth-form" autocomplete="on" novalidate>
+        <div class="form-group">
+          <label for="reg-name">FULL NAME</label>
+          <div class="auth-field-wrap">
+            <i class="fa-solid fa-user auth-field-icon"></i>
+            <input type="text" id="reg-name" class="auth-input" placeholder="Dr. Elena Vance" autocomplete="name" required>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="reg-email">EMAIL ADDRESS</label>
+          <div class="auth-field-wrap">
+            <i class="fa-solid fa-envelope auth-field-icon"></i>
+            <input type="email" id="reg-email" class="auth-input" placeholder="you@company.com" autocomplete="email" required>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="reg-password">PASSWORD</label>
+          <div class="auth-field-wrap">
+            <i class="fa-solid fa-lock auth-field-icon"></i>
+            <input type="password" id="reg-password" class="auth-input" placeholder="Minimum 6 characters" minlength="6" autocomplete="new-password" required>
+            <button type="button" class="auth-eye-btn" data-target="reg-password" aria-label="Show password">
+              <i class="fa-solid fa-eye"></i>
+            </button>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="reg-confirm">CONFIRM PASSWORD</label>
+          <div class="auth-field-wrap">
+            <i class="fa-solid fa-shield-halved auth-field-icon"></i>
+            <input type="password" id="reg-confirm" class="auth-input" placeholder="Re-enter your password" minlength="6" autocomplete="new-password" required>
+            <button type="button" class="auth-eye-btn" data-target="reg-confirm" aria-label="Show confirm password">
+              <i class="fa-solid fa-eye"></i>
+            </button>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label>ACCOUNT ROLE</label>
+          <div class="role-pills">
+            <button type="button" class="role-pill-btn active" data-role="researcher">Researcher</button>
+            <button type="button" class="role-pill-btn" data-role="analyst">QA Analyst</button>
+            <button type="button" class="role-pill-btn" data-role="admin">Admin</button>
+          </div>
+        </div>
+
+        <button type="submit" id="reg-submit" class="btn btn-primary btn-block btn-lg">
+          <i class="fa-solid fa-user-check"></i>
+          <span>REGISTER ACCOUNT</span>
+        </button>
+      </form>
+
+      <div class="auth-footer-link">
+        <span>Already have an account?</span>
+        <a href="login.html">Sign In <i class="fa-solid fa-arrow-right"></i></a>
+      </div>
+    </section>
+  </main>
+
+  <script src="core.js?v=6"></script>
+  <script>
+    (async function initRegisterPage() {
+      PharmaCore.initParticleCanvas();
+      await PharmaCore.resolveEndpoints();
+
+      let selectedRole = 'researcher';
+      const errBox = document.getElementById('auth-error');
+      const submitBtn = document.getElementById('reg-submit');
+
+      document.querySelectorAll('.role-pill-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('.role-pill-btn').forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          selectedRole = btn.dataset.role || 'researcher';
+        });
+      });
+
+      document.querySelectorAll('.auth-eye-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const target = document.getElementById(btn.dataset.target);
+          if (!target) return;
+          const isPass = target.type === 'password';
+          target.type = isPass ? 'text' : 'password';
+          btn.innerHTML = isPass
+            ? '<i class="fa-solid fa-eye-slash"></i>'
+            : '<i class="fa-solid fa-eye"></i>';
+        });
+      });
+
+      document.getElementById('register-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        errBox.classList.add('hidden');
+
+        const name = document.getElementById('reg-name').value.trim();
+        const email = document.getElementById('reg-email').value.trim();
+        const password = document.getElementById('reg-password').value;
+        const confirm = document.getElementById('reg-confirm').value;
+
+        if (!name || !email || !password) {
+          errBox.textContent = 'Please complete all required fields.';
+          errBox.classList.remove('hidden');
+          return;
+        }
+        if (name.length < 2) {
+          errBox.textContent = 'Full name must be at least 2 characters.';
+          errBox.classList.remove('hidden');
+          return;
+        }
+        if (password.length < 6) {
+          errBox.textContent = 'Password must be at least 6 characters.';
+          errBox.classList.remove('hidden');
+          return;
+        }
+        if (password !== confirm) {
+          errBox.textContent = 'Passwords do not match.';
+          errBox.classList.remove('hidden');
+          return;
+        }
+
+        submitBtn.disabled = true;
+        submitBtn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i><span>CREATING ACCOUNT...</span>';
+
+        try {
+          const res = await PharmaCore.apiFetch('/auth/email-register', {
+            method: 'POST',
+            skipAuthRedirect: true,
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name, email, password, role: selectedRole })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            const msg = Array.isArray(data.detail)
+              ? data.detail.map((d) => d.msg || 'Invalid input').join(', ')
+              : (data.detail || 'Registration failed.');
+            throw new Error(msg);
+          }
+
+          PharmaCore.clearAuthSession();
+          window.location.replace(`login.html?registered=1&email=${encodeURIComponent(email)}`);
+        } catch (err) {
+          errBox.textContent = err.message || 'Registration failed.';
+          errBox.classList.remove('hidden');
+          submitBtn.disabled = false;
+          submitBtn.innerHTML = '<i class="fa-solid fa-user-check"></i><span>REGISTER ACCOUNT</span>';
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
