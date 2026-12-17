@@ -23,7 +23,7 @@
     <div class="page-header">
       <div>
         <h1 class="page-title">REPORTS &amp; ANALYTICS EXPORT</h1>
-        <p class="page-subtitle">Generate Regulatory Stability &amp; AI Reports Synced with Mobile App</p>
+        <p class="page-subtitle">Auto-Synced Prediction Reports, Full Regulatory Breakdown &amp; One-Click PDF Downloads</p>
       </div>
     </div>
 
@@ -41,18 +41,18 @@
       <button class="report-action-card" onclick="generateReport('BATCH')">
         <i class="fa-solid fa-vials text-blue"></i>
         <h4>BATCH ANALYSIS</h4>
-        <p>Cross-batch stability and degradation risk breakdown.</p>
+        <p>Cross-batch stability, comparison &amp; degradation risk breakdown.</p>
       </button>
       <button class="report-action-card" onclick="generateReport('ICH')">
         <i class="fa-solid fa-clipboard-check text-purple"></i>
         <h4>ICH COMPLIANCE</h4>
-        <p>Zone I–VI climate stability compliance audit.</p>
+        <p>Zone I–IVb climate stability compliance &amp; dissolution PDF.</p>
       </button>
     </div>
 
     <div class="glass-card full-width">
       <div class="card-header">
-        <h3><i class="fa-solid fa-file-lines text-yellow"></i> GENERATED REPORTS</h3>
+        <h3><i class="fa-solid fa-file-pdf text-yellow"></i> GENERATED &amp; PREDICTION REPORTS (PDF READY)</h3>
         <span class="badge badge-cyan" id="reports-count-badge">0 Reports</span>
       </div>
       <div class="table-responsive">
@@ -64,21 +64,43 @@
               <th>TYPE</th>
               <th>SCOPE</th>
               <th>DATE</th>
-              <th>SIZE</th>
+              <th>PDF SIZE</th>
+              <th>ACTIONS</th>
             </tr>
           </thead>
           <tbody id="reports-tbody">
-            <tr><td colspan="6" style="text-align:center;padding:2rem;color:var(--text-muted);">No reports generated yet. Select a report card above to generate one.</td></tr>
+            <tr><td colspan="7" style="text-align:center;padding:2rem;color:var(--text-muted);">No reports generated yet. Run a Prediction or click a report card above.</td></tr>
           </tbody>
         </table>
       </div>
     </div>
   </main>
 
+  <div class="modal-backdrop" id="report-detail-modal">
+    <div class="modal-card" style="max-width:860px;width:94vw;max-height:88vh;overflow-y:auto;">
+      <div class="modal-header">
+        <div>
+          <h3 id="modal-report-title"><i class="fa-solid fa-file-pdf accent-cyan"></i> FULL REPORT DETAILS</h3>
+          <p id="modal-report-subtitle" style="font-size:0.8rem;color:var(--text-muted);margin-top:0.2rem;"></p>
+        </div>
+        <button class="modal-close" id="close-report-modal-btn"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div id="modal-report-body" style="margin-top:0.8rem;"></div>
+      <div class="modal-footer" style="margin-top:1.2rem;">
+        <button type="button" class="btn btn-outline" id="close-report-footer-btn">Close</button>
+        <button type="button" class="btn btn-primary" id="modal-download-pdf-btn">
+          <i class="fa-solid fa-download"></i> Download Full PDF Report
+        </button>
+      </div>
+    </div>
+  </div>
+
   <div id="floating-chat-host"></div>
 
-  <script src="core.js?v=6"></script>
+  <script src="core.js?v=7"></script>
   <script>
+    let activePreviewReportId = null;
+
     async function loadReports() {
       const res = await PharmaCore.apiFetch('/reports/');
       if (!res.ok) return;
@@ -87,20 +109,160 @@
       document.getElementById('reports-count-badge').innerText = `${rows.length} Reports`;
       const tbody = document.getElementById('reports-tbody');
       if (!rows.length) {
-        tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:2rem;color:var(--text-muted);">No reports generated yet. Select a report card above to generate one.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:2rem;color:var(--text-muted);">No reports generated yet. Run a Prediction or click a report card above.</td></tr>';
         return;
       }
       tbody.innerHTML = rows.map((r) => `
         <tr>
           <td><strong class="text-cyan">${PharmaCore.escapeHtml(r.report_id)}</strong></td>
           <td>${PharmaCore.escapeHtml(r.title)}</td>
-          <td><span class="badge badge-purple">${PharmaCore.escapeHtml(r.report_type)}</span></td>
+          <td><span class="badge ${r.report_type === 'PREDICTION' ? 'badge-cyan' : 'badge-purple'}">${PharmaCore.escapeHtml(r.report_type)}</span></td>
           <td>${PharmaCore.escapeHtml(r.batch_id || 'Workspace')}</td>
           <td>${PharmaCore.escapeHtml(r.created_at || '')}</td>
-          <td>${PharmaCore.escapeHtml(r.size || '1.9 MB')}</td>
+          <td>${PharmaCore.escapeHtml(r.size || '12.0 KB')}</td>
+          <td style="white-space:nowrap;display:flex;gap:0.45rem;align-items:center;">
+            <button class="btn btn-outline" style="padding:0.3rem 0.6rem;font-size:0.75rem;" onclick="previewReport('${PharmaCore.escapeHtml(r.report_id)}')">
+              <i class="fa-solid fa-eye"></i> View
+            </button>
+            <button class="btn btn-primary" style="padding:0.3rem 0.65rem;font-size:0.75rem;" onclick="PharmaCore.downloadReportPdf('${PharmaCore.escapeHtml(r.report_id)}')">
+              <i class="fa-solid fa-file-pdf"></i> PDF
+            </button>
+            <button class="btn-text" title="Delete Report" onclick="deleteReport('${PharmaCore.escapeHtml(r.report_id)}')">
+              <i class="fa-solid fa-trash text-red"></i>
+            </button>
+          </td>
         </tr>
       `).join('');
     }
+
+    async function previewReport(reportId) {
+      const modal = document.getElementById('report-detail-modal');
+      const body = document.getElementById('modal-report-body');
+      activePreviewReportId = reportId;
+      document.getElementById('modal-report-title').innerHTML = `<i class="fa-solid fa-file-pdf accent-cyan"></i> Report ${PharmaCore.escapeHtml(reportId)}`;
+      document.getElementById('modal-report-subtitle').innerText = 'Loading complete formulation, dissolution, stability & AI insights...';
+      body.innerHTML = '<p style="text-align:center;padding:2rem;color:var(--text-muted);"><i class="fa-solid fa-spinner fa-spin"></i> Loading full report...</p>';
+      modal.classList.add('active');
+
+      const res = await PharmaCore.apiFetch(`/reports/${encodeURIComponent(reportId)}`);
+      if (!res.ok) {
+        body.innerHTML = '<div class="insight-card warning"><h4>Unable to load report details</h4></div>';
+        return;
+      }
+      const rpt = await res.json();
+      const d = rpt.details || {};
+      const inp = d.input_params || {};
+      const m = d.metrics || {};
+      const diss = d.dissolution_table || [];
+      const timeline = d.timeline_milestones || [];
+      const batches = d.batch_comparisons || [];
+      const recs = d.recommendations || [];
+      const models = d.model_contributions || {};
+
+      document.getElementById('modal-report-title').innerHTML = `<i class="fa-solid fa-file-pdf accent-cyan"></i> ${PharmaCore.escapeHtml(rpt.title)}`;
+      document.getElementById('modal-report-subtitle').innerText = `${rpt.report_id} · ${rpt.report_type} · ${rpt.created_at} · ${d.ai_provider || 'PharmaTwin AI'}`;
+
+      body.innerHTML = `
+        <div class="kpi-grid">
+          <div class="kpi-card glow-cyan">
+            <span class="kpi-title">PREDICTED SHELF LIFE</span>
+            <div class="kpi-value cyan">${m.shelf_life_months ?? '--'} <span class="unit">Mo</span></div>
+            <div class="kpi-footer"><span>95% CI: ${m.shelf_life_lower ?? '--'} – ${m.shelf_life_upper ?? '--'} Mo</span></div>
+          </div>
+          <div class="kpi-card glow-green">
+            <span class="kpi-title">STABILITY INDEX</span>
+            <div class="kpi-value text-green">${m.stability_score_pct ?? '--'}%</div>
+            <div class="kpi-footer"><span>Confidence: ${m.confidence_pct ?? '--'}%</span></div>
+          </div>
+          <div class="kpi-card glow-orange">
+            <span class="kpi-title">DEGRADATION / DISSOLUTION RISK</span>
+            <div class="kpi-value orange">${m.degradation_risk_pct ?? '--'}%</div>
+            <div class="kpi-footer"><span>Dissolution Risk: ${m.dissolution_risk_pct ?? '--'}%</span></div>
+          </div>
+        </div>
+
+        <div class="insight-card normal mt-4">
+          <h4><i class="fa-solid fa-flask accent-cyan"></i> FORMULATION &amp; ENVIRONMENTAL INPUTS</h4>
+          <p style="font-size:0.84rem;">
+            <strong>Drug:</strong> ${PharmaCore.escapeHtml(inp.drug_name || 'N/A')} ·
+            <strong>Form:</strong> ${PharmaCore.escapeHtml(inp.dosage_form || 'Tablet')} ·
+            <strong>Strength:</strong> ${inp.strength_mg ?? '--'} mg ·
+            <strong>Drug Load:</strong> ${inp.drug_load_percent ?? '--'}%<br>
+            <strong>Storage:</strong> ${inp.temperature_c ?? '--'} °C / ${inp.humidity_rh ?? '--'} %RH ·
+            <strong>pH:</strong> ${inp.ph_level ?? '--'} ·
+            <strong>Packaging:</strong> ${PharmaCore.escapeHtml(inp.packaging_type || 'Blister')} ·
+            <strong>ICH Zone:</strong> ${PharmaCore.escapeHtml(inp.ich_zone || 'II')}
+          </p>
+          ${Object.keys(models).length ? `<p style="margin-top:0.4rem;font-size:0.8rem;color:var(--text-secondary);"><strong>Ensemble Contributions:</strong> LSTM ${models.lstm}M · XGBoost ${models.xgboost}M · Bayesian NN ${models.bayesian}M · GRU ${models.gru}M</p>` : ''}
+        </div>
+
+        ${diss.length ? `
+          <div class="mt-4">
+            <h4 style="font-size:0.85rem;margin-bottom:0.4rem;"><i class="fa-solid fa-droplet accent-cyan"></i> USP DISSOLUTION &amp; DRUG RELEASE PROFILE</h4>
+            <div class="table-responsive">
+              <table class="cyber-table">
+                <thead><tr><th>Time (min)</th>${diss.map((pt) => `<th>${pt.time_min}m</th>`).join('')}</tr></thead>
+                <tbody><tr><td><strong>Release (%)</strong></td>${diss.map((pt) => `<td><strong class="text-cyan">${Number(pt.release_pct).toFixed(1)}%</strong></td>`).join('')}</tr></tbody>
+              </table>
+            </div>
+          </div>
+        ` : ''}
+
+        ${timeline.length ? `
+          <div class="mt-4">
+            <h4 style="font-size:0.85rem;margin-bottom:0.4rem;"><i class="fa-solid fa-chart-line accent-purple"></i> 24-MONTH STABILITY TIMELINE (MEAN &amp; 95% CI)</h4>
+            <div class="table-responsive">
+              <table class="cyber-table">
+                <thead><tr><th>Month</th><th>Mean Stability</th><th>Lower 95% CI</th><th>Upper 95% CI</th></tr></thead>
+                <tbody>
+                  ${timeline.map((row) => `<tr><td>M${row.month}</td><td><strong class="text-green">${row.mean_pct}%</strong></td><td>${row.lower_ci_pct}%</td><td>${row.upper_ci_pct}%</td></tr>`).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ` : ''}
+
+        ${batches.length ? `
+          <div class="mt-4">
+            <h4 style="font-size:0.85rem;margin-bottom:0.4rem;"><i class="fa-solid fa-scale-balanced text-blue"></i> WORKSPACE BATCH COMPARISON SNAPSHOT</h4>
+            <div class="table-responsive">
+              <table class="cyber-table">
+                <thead><tr><th>Batch ID</th><th>Formulation</th><th>Packaging</th><th>Stability</th><th>Deg. Risk</th><th>Status</th></tr></thead>
+                <tbody>
+                  ${batches.map((b) => `<tr><td><strong class="text-cyan">${PharmaCore.escapeHtml(b.batch_id)}</strong></td><td>${PharmaCore.escapeHtml(b.drug_name)} ${Math.round(b.strength_mg)}mg</td><td>${PharmaCore.escapeHtml(b.packaging_type)}</td><td><strong class="text-green">${b.stability_score_pct}%</strong></td><td>${b.degradation_risk_pct}%</td><td>${PharmaCore.escapeHtml(b.status)}</td></tr>`).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ` : ''}
+
+        ${d.explanation ? `
+          <div class="insight-card normal mt-4">
+            <h4><i class="fa-solid fa-robot accent-cyan"></i> LLAMA 3 AI SCIENTIFIC EXPLANATION</h4>
+            <p>${PharmaCore.formatMarkdown(d.explanation)}</p>
+          </div>
+        ` : ''}
+
+        ${recs.length ? `
+          <div class="insight-card normal mt-4" style="border-left-color:#00F5D4;">
+            <h4><i class="fa-solid fa-sliders accent-cyan"></i> FORMULATION OPTIMIZATION RECOMMENDATIONS</h4>
+            <ul style="margin:0.45rem 0 0 1.2rem;font-size:0.84rem;color:var(--text-secondary);line-height:1.55;">
+              ${recs.map((rec) => `<li>${PharmaCore.escapeHtml(rec)}</li>`).join('')}
+            </ul>
+          </div>
+        ` : ''}
+      `;
+    }
+    window.previewReport = previewReport;
+
+    async function deleteReport(reportId) {
+      const res = await PharmaCore.apiFetch(`/reports/${encodeURIComponent(reportId)}`, { method: 'DELETE' });
+      if (res.ok) {
+        PharmaCore.showToast(`Report ${reportId} deleted`);
+        await loadReports();
+      }
+    }
+    window.deleteReport = deleteReport;
 
     async function generateReport(type) {
       const res = await PharmaCore.apiFetch('/reports/generate', {
@@ -108,7 +270,8 @@
         body: JSON.stringify({ batch_id: 'Workspace', report_type: type }),
       });
       if (res.ok) {
-        PharmaCore.showToast(`${type} report generated & synced`);
+        const data = await res.json();
+        PharmaCore.showToast(`${type} PDF report (${data.report_id}) generated & synced`);
         await loadReports();
       }
     }
@@ -118,11 +281,19 @@
       PharmaCore.initParticleCanvas();
       if (!(await PharmaCore.requireAuth())) return;
       PharmaCore.mountAppShell('reports');
+
+      const modal = document.getElementById('report-detail-modal');
+      document.getElementById('close-report-modal-btn')?.addEventListener('click', () => modal.classList.remove('active'));
+      document.getElementById('close-report-footer-btn')?.addEventListener('click', () => modal.classList.remove('active'));
+      document.getElementById('modal-download-pdf-btn')?.addEventListener('click', () => {
+        if (activePreviewReportId) PharmaCore.downloadReportPdf(activePreviewReportId);
+      });
+
       await Promise.allSettled([PharmaCore.checkApiHealth(), loadReports()]);
       PharmaCore.initRealtimeSync((msg) => {
-        if (msg.type === 'report_generated' || msg.type === 'sync_connected') {
+        if (['report_generated', 'report_deleted', 'prediction_created', 'sync_connected'].includes(msg.type)) {
           loadReports();
-          if (msg.type === 'report_generated') PharmaCore.showToast('New report synced in real time');
+          if (msg.type === 'report_generated') PharmaCore.showToast('New PDF report synced in real time');
         }
       });
     });

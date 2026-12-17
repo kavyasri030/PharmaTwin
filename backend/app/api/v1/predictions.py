@@ -8,6 +8,11 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel
 
 from app.api.v1.auth import get_workspace_user
+from app.api.v1.reports import (
+    build_optimization_recommendations,
+    build_report_details_from_prediction,
+    create_report_record,
+)
 from app.core.database import get_db
 from app.core.realtime import realtime_manager
 from app.models.models import User
@@ -55,6 +60,8 @@ class PredictionResponse(BaseModel):
     is_anomaly: bool
     anomaly_score: float
     model_contributions: dict
+    recommendations: List[str] = []
+    report_id: Optional[str] = None
     ai_provider: str = "PharmaTwin Ensemble"
     created_at: datetime
 
@@ -131,11 +138,43 @@ async def run_prediction(
             "created_at": datetime.utcnow(),
         }
         insert_result = await db.predictions.insert_one(pred_doc)
+        pred_id_str = str(insert_result.inserted_id)
+
+        req_dict = request.model_dump()
+        recommendations = build_optimization_recommendations(req_dict, result)
+
+        # Auto-create detailed report synchronized across Web & Mobile Reports
+        auto_report_id = None
+        try:
+            batches = await db.batches.find({}).sort("created_at", -1).limit(15).to_list(15)
+            report_details = build_report_details_from_prediction(
+                prediction_id=pred_id_str,
+                input_params=req_dict,
+                result=result,
+                ai_provider=ai_provider,
+                recommendations=recommendations,
+                batches=batches,
+            )
+            rpt_payload = await create_report_record(
+                db=db,
+                user_id=str(current_user.id),
+                report_type="PREDICTION",
+                batch_id=request.batch_id or f"{request.drug_name} ({request.dosage_form})",
+                title=f"{request.drug_name} {int(round(request.strength_mg))}mg {request.dosage_form} — Full Stability & Dissolution Report",
+                prediction_id=pred_id_str,
+                details=report_details,
+                user_email=current_user.email or current_user.name,
+            )
+            auto_report_id = rpt_payload.get("report_id")
+        except Exception as rpt_exc:
+            logger.warning(f"Auto-report creation skipped: {rpt_exc}")
 
         resp = PredictionResponse(
-            prediction_id=str(insert_result.inserted_id),
+            prediction_id=pred_id_str,
             drug_name=request.drug_name,
             dosage_form=request.dosage_form,
+            recommendations=recommendations,
+            report_id=auto_report_id,
             ai_provider=ai_provider,
             **result,
             created_at=pred_doc["created_at"],
@@ -194,6 +233,7 @@ async def get_prediction(
         raise HTTPException(status_code=404, detail="Prediction not found")
 
     input_params = pred.get("input_params", {})
+    recs = build_optimization_recommendations(input_params, pred)
     return PredictionResponse(
         prediction_id=str(pred["_id"]),
         drug_name=input_params.get("drug_name", "Unknown"),
@@ -214,6 +254,7 @@ async def get_prediction(
         is_anomaly=pred.get("is_anomaly", False),
         anomaly_score=pred.get("anomaly_score", 0),
         model_contributions=pred.get("model_contributions", {}),
+        recommendations=recs,
         ai_provider=pred.get("ai_provider", "PharmaTwin Ensemble"),
         created_at=pred.get("created_at", datetime.utcnow()),
     )

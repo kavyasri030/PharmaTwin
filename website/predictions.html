@@ -8,6 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;700;800;900&family=Space+Mono:wght@400;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <link rel="stylesheet" href="style.css?v=5">
 </head>
 <body class="bg-deep auth-checking">
@@ -153,8 +154,107 @@
 
   <div id="floating-chat-host"></div>
 
-  <script src="core.js?v=6"></script>
+  <script src="core.js?v=7"></script>
   <script>
+    let dissolutionChart = null;
+    let predTimelineChart = null;
+
+    function renderPredictionCharts(result) {
+      const dissCtx = document.getElementById('pred-dissolution-chart');
+      const dissPts = Array.isArray(result.dissolution_profile) ? result.dissolution_profile : [];
+      if (dissCtx && window.Chart && dissPts.length) {
+        if (dissolutionChart) dissolutionChart.destroy();
+        const times = ['0m', '5m', '10m', '15m', '20m', '30m', '45m', '60m'].slice(0, dissPts.length);
+        dissolutionChart = new Chart(dissCtx, {
+          type: 'line',
+          data: {
+            labels: times,
+            datasets: [
+              {
+                label: 'Drug Release (%)',
+                data: dissPts.map((v) => Number(v).toFixed(1)),
+                borderColor: '#00F5D4',
+                backgroundColor: 'rgba(0, 245, 212, 0.14)',
+                borderWidth: 2.5,
+                tension: 0.35,
+                fill: true,
+                pointRadius: 3.5,
+              },
+              {
+                label: 'USP Q=75% Target',
+                data: times.map(() => 75),
+                borderColor: '#FFD60A',
+                borderDash: [5, 5],
+                borderWidth: 1.5,
+                pointRadius: 0,
+              },
+            ],
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { labels: { color: '#CBD5E1', font: { size: 11 } } } },
+            scales: {
+              x: { ticks: { color: '#94A3B8' }, grid: { color: 'rgba(148,163,184,0.08)' } },
+              y: { min: 0, max: 105, ticks: { color: '#94A3B8', callback: (v) => v + '%' }, grid: { color: 'rgba(148,163,184,0.08)' } },
+            },
+          },
+        });
+      }
+
+      const tlCtx = document.getElementById('pred-timeline-chart');
+      const tlMean = Array.isArray(result.stability_timeline) ? result.stability_timeline : [];
+      if (tlCtx && window.Chart && tlMean.length) {
+        if (predTimelineChart) predTimelineChart.destroy();
+        const months = tlMean.map((_, i) => `M${i}`);
+        const up = (result.stability_upper_ci || tlMean).map((v) => (Number(v) * 100).toFixed(1));
+        const lo = (result.stability_lower_ci || tlMean).map((v) => (Number(v) * 100).toFixed(1));
+        predTimelineChart = new Chart(tlCtx, {
+          type: 'line',
+          data: {
+            labels: months,
+            datasets: [
+              {
+                label: 'Mean Stability (%)',
+                data: tlMean.map((v) => (Number(v) * 100).toFixed(1)),
+                borderColor: '#7B2FFF',
+                backgroundColor: 'rgba(123, 47, 255, 0.14)',
+                borderWidth: 2.5,
+                fill: true,
+                tension: 0.3,
+                pointRadius: 1.5,
+              },
+              {
+                label: '95% Upper CI',
+                data: up,
+                borderColor: 'rgba(0, 245, 212, 0.5)',
+                borderDash: [4, 4],
+                borderWidth: 1.2,
+                pointRadius: 0,
+              },
+              {
+                label: '95% Lower CI',
+                data: lo,
+                borderColor: 'rgba(255, 107, 107, 0.5)',
+                borderDash: [4, 4],
+                borderWidth: 1.2,
+                pointRadius: 0,
+              },
+            ],
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { labels: { color: '#CBD5E1', font: { size: 11 } } } },
+            scales: {
+              x: { ticks: { color: '#94A3B8', maxTicksLimit: 9 }, grid: { color: 'rgba(148,163,184,0.08)' } },
+              y: { min: 40, max: 105, ticks: { color: '#94A3B8', callback: (v) => v + '%' }, grid: { color: 'rgba(148,163,184,0.08)' } },
+            },
+          },
+        });
+      }
+    }
+
     function renderPrediction(result) {
       document.getElementById('pred-status-badge').innerText = result.ai_provider || 'AI Complete';
       const shelf = Number(result.shelf_life_months || 0).toFixed(1);
@@ -164,6 +264,21 @@
       const risk = (Number(result.degradation_risk || 0) * 100).toFixed(0);
       const conf = (Number(result.confidence || 0) * 100).toFixed(0);
       const contrib = result.model_contributions || {};
+      const featImp = result.feature_importance || {};
+      const recs = Array.isArray(result.recommendations) ? result.recommendations : [];
+      const rptId = result.report_id || '';
+
+      const featBars = Object.entries(featImp).map(([k, v]) => {
+        const pct = Math.min(100, Math.round(Number(v) * 100));
+        return `
+          <div style="margin-bottom:0.45rem;">
+            <div style="display:flex;justify-content:space-between;font-size:0.78rem;margin-bottom:2px;">
+              <span>${PharmaCore.escapeHtml(k)}</span><strong class="text-cyan">${pct}%</strong>
+            </div>
+            <div class="progress-bg"><div class="progress-fill cyan" style="width:${pct}%;"></div></div>
+          </div>
+        `;
+      }).join('');
 
       document.getElementById('pred-results-box').innerHTML = `
         <div class="kpi-grid">
@@ -183,12 +298,53 @@
             <div class="kpi-footer"><span>${result.is_anomaly ? 'Anomaly Flagged' : 'Normal Pattern'}</span></div>
           </div>
         </div>
+
+        <div class="form-row mt-4" style="gap:1rem;">
+          <div class="glass-card flex-1" style="padding:0.9rem;">
+            <h4 style="margin-bottom:0.6rem;font-size:0.85rem;"><i class="fa-solid fa-droplet accent-cyan"></i> USP DISSOLUTION &amp; DRUG RELEASE PROFILE</h4>
+            <div class="chart-container" style="height:190px;"><canvas id="pred-dissolution-chart"></canvas></div>
+          </div>
+          <div class="glass-card flex-1" style="padding:0.9rem;">
+            <h4 style="margin-bottom:0.6rem;font-size:0.85rem;"><i class="fa-solid fa-chart-line accent-purple"></i> 24-MONTH STABILITY CURVE (95% CI)</h4>
+            <div class="chart-container" style="height:190px;"><canvas id="pred-timeline-chart"></canvas></div>
+          </div>
+        </div>
+
         <div class="insight-card normal mt-4">
           <h4><i class="fa-solid fa-robot accent-cyan"></i> ${PharmaCore.escapeHtml(result.ai_provider || 'AI Ensemble')} Explanation</h4>
           <p>${PharmaCore.formatMarkdown(result.explanation || '')}</p>
           ${Object.keys(contrib).length ? `<p style="margin-top:0.6rem;font-size:0.8rem;color:var(--text-secondary);">LSTM: <strong>${contrib.lstm}M</strong> · XGBoost: <strong>${contrib.xgboost}M</strong> · Bayesian NN: <strong>${contrib.bayesian}M</strong> · GRU: <strong>${contrib.gru}M</strong></p>` : ''}
         </div>
+
+        ${recs.length ? `
+          <div class="insight-card normal mt-4" style="border-left-color:#00F5D4;">
+            <h4><i class="fa-solid fa-sliders accent-cyan"></i> FORMULATION OPTIMIZATION RECOMMENDATIONS</h4>
+            <ul style="margin:0.5rem 0 0 1.2rem;font-size:0.85rem;color:var(--text-secondary);line-height:1.55;">
+              ${recs.map((r) => `<li>${PharmaCore.escapeHtml(r)}</li>`).join('')}
+            </ul>
+          </div>
+        ` : ''}
+
+        ${featBars ? `
+          <div class="insight-card normal mt-4" style="border-left-color:#7B2FFF;">
+            <h4><i class="fa-solid fa-ranking-star accent-purple"></i> CRITICAL FACTOR IMPORTANCE</h4>
+            <div style="margin-top:0.6rem;">${featBars}</div>
+          </div>
+        ` : ''}
+
+        <div style="display:flex;flex-wrap:wrap;gap:0.75rem;margin-top:1rem;">
+          ${rptId ? `
+            <button type="button" class="btn btn-primary" onclick="PharmaCore.downloadReportPdf('${PharmaCore.escapeHtml(rptId)}')">
+              <i class="fa-solid fa-file-pdf"></i> Download Full PDF Report (${PharmaCore.escapeHtml(rptId)})
+            </button>
+          ` : ''}
+          <a href="reports.html" class="btn btn-outline" style="text-decoration:none;">
+            <i class="fa-solid fa-file-lines"></i> Open in Compliance Reports
+          </a>
+        </div>
       `;
+
+      renderPredictionCharts(result);
     }
 
     async function loadHistory() {

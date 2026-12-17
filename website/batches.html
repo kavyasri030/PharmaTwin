@@ -8,6 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;700;800;900&family=Space+Mono:wght@400;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <link rel="stylesheet" href="style.css?v=5">
 </head>
 <body class="bg-deep auth-checking">
@@ -25,7 +26,10 @@
         <h1 class="page-title">BATCH MANAGEMENT</h1>
         <p class="page-subtitle">Create, Search, Filter &amp; Sync Formulation Batches Across Web and Mobile App</p>
       </div>
-      <div class="page-actions">
+      <div class="page-actions" style="display:flex;gap:0.6rem;">
+        <button class="btn btn-outline" id="compare-batches-btn">
+          <i class="fa-solid fa-code-compare"></i> Compare Batches
+        </button>
         <button class="btn btn-primary" id="open-add-batch-modal">
           <i class="fa-solid fa-plus"></i> Add New Batch
         </button>
@@ -51,6 +55,7 @@
         <table class="cyber-table">
           <thead>
             <tr>
+              <th style="width:34px;"><input type="checkbox" id="batch-select-all" title="Select all for comparison"></th>
               <th>BATCH ID</th>
               <th>DRUG FORMULATION</th>
               <th>STRENGTH</th>
@@ -62,8 +67,35 @@
             </tr>
           </thead>
           <tbody id="batch-table-body">
-            <tr><td colspan="8" style="text-align:center;padding:2rem;color:var(--text-muted);">No formulation batches yet. Click "Add New Batch" to create one.</td></tr>
+            <tr><td colspan="9" style="text-align:center;padding:2rem;color:var(--text-muted);">No formulation batches yet. Click "Add New Batch" to create one.</td></tr>
           </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="glass-card full-width mt-4" id="batch-comparison-card" style="display:none;">
+      <div class="card-header">
+        <div>
+          <h3><i class="fa-solid fa-scale-balanced accent-cyan"></i> FORMULATION BATCH COMPARISON</h3>
+          <p class="card-subtitle">Side-by-side Stability Score, Degradation Risk, Packaging &amp; Optimization Ranking</p>
+        </div>
+        <span class="badge badge-cyan" id="compare-count-badge">0 Selected</span>
+      </div>
+      <div class="chart-container" style="height:240px;margin-bottom:1rem;"><canvas id="batch-compare-chart"></canvas></div>
+      <div class="table-responsive">
+        <table class="cyber-table">
+          <thead>
+            <tr>
+              <th>BATCH ID</th>
+              <th>DRUG FORMULATION</th>
+              <th>PACKAGING</th>
+              <th>STABILITY SCORE</th>
+              <th>DEGRADATION RISK</th>
+              <th>EST. SHELF LIFE</th>
+              <th>OPTIMIZATION GUIDANCE</th>
+            </tr>
+          </thead>
+          <tbody id="batch-compare-tbody"></tbody>
         </table>
       </div>
     </div>
@@ -108,10 +140,91 @@
 
   <div id="floating-chat-host"></div>
 
-  <script src="core.js?v=6"></script>
+  <script src="core.js?v=7"></script>
   <script>
     let batches = [];
     let currentFilter = 'ALL';
+    let compareChart = null;
+    const selectedBatchIds = new Set();
+
+    function batchRecommendation(b) {
+      if (b.riskScore >= 0.2 || b.stabilityScore < 0.75) {
+        return 'Upgrade to Alu-Alu or HDPE + Desiccant and reduce thermal exposure.';
+      }
+      if (b.stabilityScore >= 0.85) {
+        return 'Optimal stability profile; suitable for ICH Q1A registration.';
+      }
+      return 'Monitor humidity barrier; consider antioxidant stabilizer.';
+    }
+
+    function renderComparisonPanel() {
+      const card = document.getElementById('batch-comparison-card');
+      let targets = batches.filter((b) => selectedBatchIds.has(b.id));
+      if (!targets.length) targets = batches.slice(0, 6);
+      if (!targets.length) {
+        card.style.display = 'none';
+        return;
+      }
+      card.style.display = 'block';
+      document.getElementById('compare-count-badge').innerText = `${targets.length} Batches Compared`;
+
+      const ctx = document.getElementById('batch-compare-chart');
+      if (ctx && window.Chart) {
+        if (compareChart) compareChart.destroy();
+        compareChart = new Chart(ctx, {
+          type: 'bar',
+          data: {
+            labels: targets.map((b) => `${b.batchId} (${b.packaging})`),
+            datasets: [
+              {
+                label: 'Stability Score (%)',
+                data: targets.map((b) => Math.round(b.stabilityScore * 100)),
+                backgroundColor: 'rgba(0, 245, 212, 0.7)',
+                borderColor: '#00F5D4',
+                borderWidth: 1,
+              },
+              {
+                label: 'Degradation Risk (%)',
+                data: targets.map((b) => Math.round(b.riskScore * 100)),
+                backgroundColor: 'rgba(255, 107, 107, 0.7)',
+                borderColor: '#FF6B6B',
+                borderWidth: 1,
+              },
+            ],
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { labels: { color: '#CBD5E1' } } },
+            scales: {
+              x: { ticks: { color: '#94A3B8' }, grid: { color: 'rgba(148,163,184,0.08)' } },
+              y: { min: 0, max: 100, ticks: { color: '#94A3B8', callback: (v) => v + '%' }, grid: { color: 'rgba(148,163,184,0.08)' } },
+            },
+          },
+        });
+      }
+
+      document.getElementById('batch-compare-tbody').innerHTML = targets.map((b) => `
+        <tr>
+          <td><strong class="text-cyan">${PharmaCore.escapeHtml(b.batchId)}</strong></td>
+          <td>${PharmaCore.escapeHtml(b.formulation)}</td>
+          <td>${PharmaCore.escapeHtml(b.packaging)}</td>
+          <td><strong class="text-green">${(b.stabilityScore * 100).toFixed(0)}%</strong></td>
+          <td>${(b.riskScore * 100).toFixed(0)}%</td>
+          <td>${b.shelfLife > 0 ? `${b.shelfLife.toFixed(1)} Mo` : 'Pending Prediction'}</td>
+          <td>${PharmaCore.escapeHtml(batchRecommendation(b))}</td>
+        </tr>
+      `).join('');
+    }
+
+    function toggleBatchSelect(id, checked) {
+      if (checked) selectedBatchIds.add(id);
+      else selectedBatchIds.delete(id);
+      if (document.getElementById('batch-comparison-card')?.style.display === 'block') {
+        renderComparisonPanel();
+      }
+    }
+    window.toggleBatchSelect = toggleBatchSelect;
 
     function renderRows() {
       const term = (document.getElementById('batch-search-input')?.value || '').toLowerCase();
@@ -122,11 +235,12 @@
       });
       const tbody = document.getElementById('batch-table-body');
       if (!list.length) {
-        tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:2rem;color:var(--text-muted);">No matching formulation batches found.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;padding:2rem;color:var(--text-muted);">No matching formulation batches found.</td></tr>';
         return;
       }
       tbody.innerHTML = list.map((b) => `
         <tr>
+          <td><input type="checkbox" ${selectedBatchIds.has(b.id) ? 'checked' : ''} onchange="toggleBatchSelect('${PharmaCore.escapeHtml(b.id)}', this.checked)"></td>
           <td><strong class="text-cyan">${PharmaCore.escapeHtml(b.batchId)}</strong></td>
           <td>${PharmaCore.escapeHtml(b.formulation)}</td>
           <td>${PharmaCore.escapeHtml(b.strength)}</td>
@@ -153,9 +267,11 @@
         packaging: b.packaging_type || 'Blister',
         stabilityScore: Number(b.stability_score ?? 0),
         riskScore: Number(b.degradation_risk ?? 0),
+        shelfLife: Number(b.predicted_shelf_life_months ?? 0),
         status: (b.status || 'active').toLowerCase(),
       }));
       renderRows();
+      if (batches.length >= 2) renderComparisonPanel();
     }
 
     async function deleteBatch(id) {
@@ -177,6 +293,21 @@
           currentFilter = chip.getAttribute('data-status') || 'ALL';
           renderRows();
         });
+      });
+
+      document.getElementById('compare-batches-btn')?.addEventListener('click', () => {
+        if (!batches.length) {
+          PharmaCore.showToast('Create at least one batch first to compare formulations', 'error');
+          return;
+        }
+        renderComparisonPanel();
+        document.getElementById('batch-comparison-card')?.scrollIntoView({ behavior: 'smooth' });
+      });
+      document.getElementById('batch-select-all')?.addEventListener('change', (e) => {
+        if (e.target.checked) batches.forEach((b) => selectedBatchIds.add(b.id));
+        else selectedBatchIds.clear();
+        renderRows();
+        if (document.getElementById('batch-comparison-card')?.style.display === 'block') renderComparisonPanel();
       });
 
       const modal = document.getElementById('add-batch-modal');

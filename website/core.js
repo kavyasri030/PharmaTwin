@@ -607,6 +607,31 @@
     });
   }
 
+  async function downloadReportPdf(reportRef, fallbackFilename) {
+    if (!reportRef) {
+      showToast('Report ID is not available yet', 'error');
+      return false;
+    }
+    try {
+      const res = await apiFetch(`/reports/${encodeURIComponent(reportRef)}/pdf`, { method: 'GET' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fallbackFilename || `PharmaTwin_Report_${reportRef}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      showToast(`Downloaded ${a.download}`);
+      return true;
+    } catch (err) {
+      showToast(`PDF download failed: ${err.message}`, 'error');
+      return false;
+    }
+  }
+
   window.PharmaCore = {
     get apiBaseUrl() { return API_BASE_URL; },
     get wsSyncUrl() { return WS_SYNC_URL; },
@@ -637,5 +662,6 @@
     formatTimestamp,
     clampVal,
     showToast,
+    downloadReportPdf,
   };
 })();
