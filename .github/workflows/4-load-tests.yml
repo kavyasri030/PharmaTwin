@@ -1,0 +1,39 @@
+name: 4. Baseline Load Test (100 VUs / 60s)
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  baseline-load-test:
+    name: Run 100-VU 60s Baseline Load Test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Start Backend & Run 100-VU 60s Load Test
+        env:
+          TARGET_URL: http://127.0.0.1:8000
+          LOAD_VUS: '100'
+          LOAD_DURATION_SECONDS: '60'
+          SECRET_KEY: ci-load-ephemeral-secret-key-32-chars-minimum
+        run: |
+          pip install -r backend/requirements.txt openpyxl httpx
+          (cd backend && nohup uvicorn main:app --host 127.0.0.1 --port 8000 --backlog 2048 --no-access-log > /tmp/uvicorn_load.log 2>&1 &)
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8000/health && break || sleep 1; done
+          python load-tests/baseline_load_test.py
+      - name: Show Backend Log on Failure
+        if: failure()
+        run: cat /tmp/uvicorn_load.log || true
+      - name: Upload Load Test Excel Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: load-test-excel-report
+          path: load-tests/reports/*.xlsx
+          retention-days: 30

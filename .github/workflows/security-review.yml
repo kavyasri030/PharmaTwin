@@ -1,4 +1,4 @@
-name: Security Assessment & DevSecOps Review
+name: 3. Security Assessment (SAST, DAST & Dependencies)
 
 on:
   push:

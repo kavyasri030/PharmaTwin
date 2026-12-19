@@ -1,0 +1,46 @@
+name: 1. Selenium Web E2E Tests (320+ Cases)
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  selenium-web-e2e:
+    name: Run Selenium Web E2E Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Install Backend & Start Server
+        env:
+          SECRET_KEY: ci-selenium-ephemeral-secret-key-32-chars-minimum
+        run: |
+          pip install -r backend/requirements.txt
+          (cd backend && nohup uvicorn main:app --host 127.0.0.1 --port 8000 --no-access-log > /tmp/uvicorn_sel.log 2>&1 &)
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8000/health && break || sleep 1; done
+      - name: Run Selenium E2E Tests & Generate Excel Report
+        env:
+          PHARMATWIN_WEB_URL: http://127.0.0.1:8000/web
+          PHARMATWIN_API_URL: http://127.0.0.1:8000/api/v1
+        run: |
+          cd selenium-tests
+          npm ci || npm install
+          node tests/login-tests.js
+      - name: Show Backend Log on Failure
+        if: failure()
+        run: cat /tmp/uvicorn_sel.log || true
+      - name: Upload Selenium Excel Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: selenium-e2e-excel-report
+          path: selenium-tests/reports/*.xlsx
+          retention-days: 30

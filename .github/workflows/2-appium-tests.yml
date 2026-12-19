@@ -1,0 +1,45 @@
+name: 2. Appium Mobile E2E Tests (320+ Cases)
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  appium-mobile-e2e:
+    name: Run Appium Mobile E2E Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Install Backend & Start Server
+        env:
+          SECRET_KEY: ci-appium-ephemeral-secret-key-32-chars-minimum
+        run: |
+          pip install -r backend/requirements.txt
+          (cd backend && nohup uvicorn main:app --host 127.0.0.1 --port 8000 --no-access-log > /tmp/uvicorn_app.log 2>&1 &)
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8000/health && break || sleep 1; done
+      - name: Run Appium E2E Tests & Generate Excel Report
+        env:
+          PHARMATWIN_API_URL: http://127.0.0.1:8000/api/v1
+        run: |
+          cd appium-tests
+          npm ci || npm install
+          node tests/app-e2e-tests.js
+      - name: Show Backend Log on Failure
+        if: failure()
+        run: cat /tmp/uvicorn_app.log || true
+      - name: Upload Appium Excel Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: appium-e2e-excel-report
+          path: appium-tests/reports/*.xlsx
+          retention-days: 30

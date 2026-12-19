@@ -1,10 +1,6 @@
-name: PharmaTwin AI — Complete 4-Suite QA, Security & Load Workflow
+name: All 4 Suites Combined (Manual Run)
 
 on:
-  push:
-    branches: [ main, master ]
-  pull_request:
-    branches: [ main, master ]
   workflow_dispatch:
 
 jobs:
