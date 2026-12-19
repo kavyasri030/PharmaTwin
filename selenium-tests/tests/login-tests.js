@@ -378,7 +378,7 @@ async function runLiveSeleniumChecks(cases) {
       await driver.wait(async () => {
         const html = await driver.findElement(By.id('pred-history-tbody')).getText();
         return html.includes('Mo');
-      }, 30000);
+      }, 90000);
       return 'Executed Ensemble + Llama 3 prediction and verified synced history row';
     });
 

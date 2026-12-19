@@ -190,13 +190,19 @@ async def email_register(request: EmailRegisterRequest):
     if existing:
         raise HTTPException(status_code=409, detail="An account with this email already exists.")
 
+    requested_role = (request.role or "researcher").strip().lower()
+    if requested_role == UserRole.ADMIN:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin role cannot be self-assigned during public registration.",
+        )
+
     role_map = {
-        "admin": UserRole.ADMIN,
         "researcher": UserRole.RESEARCHER,
         "analyst": "analyst",
         "user": UserRole.USER,
     }
-    resolved_role = role_map.get(request.role.lower(), UserRole.RESEARCHER)
+    resolved_role = role_map.get(requested_role, UserRole.RESEARCHER)
 
     auth_user_id = None
     create_auth_fn = getattr(db, "create_auth_user", None)
@@ -298,8 +304,8 @@ async def login(request: FirebaseLoginRequest):
         decoded = verify_firebase_token(request.id_token)
         firebase_uid = decoded["uid"]
         email = (decoded.get("email") or "").lower()
-    except Exception as e:
-        raise HTTPException(status_code=401, detail=f"Invalid Firebase token: {e}")
+    except Exception:
+        raise HTTPException(status_code=401, detail="Invalid or expired Firebase token")
 
     db = get_db()
     user_doc = await db.users.find_one({"firebase_uid": firebase_uid})
@@ -341,8 +347,8 @@ async def register(request: RegisterRequest):
     """Register a new user from Firebase."""
     try:
         verify_firebase_token(request.id_token)
-    except Exception as e:
-        raise HTTPException(status_code=401, detail=f"Invalid Firebase token: {e}")
+    except Exception:
+        raise HTTPException(status_code=401, detail="Invalid or expired Firebase token")
 
     email = request.email.strip().lower()
     db = get_db()
@@ -350,9 +356,16 @@ async def register(request: RegisterRequest):
     if existing:
         raise HTTPException(status_code=409, detail="User already exists")
 
+    requested_role = (request.role or "researcher").strip().lower()
+    if requested_role == UserRole.ADMIN:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin role cannot be self-assigned during public registration.",
+        )
+
     role_map = {
-        "admin": UserRole.ADMIN,
         "researcher": UserRole.RESEARCHER,
+        "analyst": "analyst",
         "user": UserRole.USER,
     }
 
@@ -360,7 +373,7 @@ async def register(request: RegisterRequest):
         "firebase_uid": request.firebase_uid,
         "email": email,
         "name": request.name.strip(),
-        "role": role_map.get(request.role.lower(), UserRole.RESEARCHER),
+        "role": role_map.get(requested_role, UserRole.RESEARCHER),
         "is_active": True,
         "created_at": datetime.utcnow(),
     }

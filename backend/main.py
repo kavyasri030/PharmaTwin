@@ -30,8 +30,8 @@ class _LanDiscoveryProtocol(asyncio.DatagramProtocol):
             if msg.startswith("PHARMATWIN_DISCOVER") and self.transport:
                 reply = json.dumps({"service": "PharmaTwin AI", "port": 8000, "api_prefix": "/api/v1"}).encode("utf-8")
                 self.transport.sendto(reply, addr)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug(f"LAN UDP discovery reply failed: {exc}")
 
 
 def _get_lan_ipv4_addresses():
@@ -41,16 +41,16 @@ def _get_lan_ipv4_addresses():
             ip = info[4][0]
             if ip and not ip.startswith("127."):
                 ips.add(ip)
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug(f"Hostname LAN IP lookup skipped: {exc}")
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
             s.connect(("8.8.8.8", 80))
             ip = s.getsockname()[0]
             if ip and not ip.startswith("127."):
                 ips.add(ip)
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug(f"Primary LAN IP lookup skipped: {exc}")
     return sorted(ips)
 
 
@@ -69,12 +69,13 @@ async def lifespan(app: FastAPI):
     udp_transport = None
     try:
         loop = asyncio.get_running_loop()
+        discovery_host = os.getenv("LAN_DISCOVERY_BIND", "127.0.0.1")
         udp_transport, _ = await loop.create_datagram_endpoint(
             _LanDiscoveryProtocol,
-            local_addr=("0.0.0.0", 8001),
+            local_addr=(discovery_host, 8001),
             allow_broadcast=True,
         )
-        logger.info("📡 LAN Discovery UDP responder listening on 0.0.0.0:8001")
+        logger.info(f"📡 LAN Discovery UDP responder listening on {discovery_host}:8001")
     except Exception as exc:
         logger.warning(f"LAN UDP discovery skipped: {exc}")
 
@@ -106,13 +107,13 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# CORS
+# CORS (explicit allowlist — no wildcard when credentials enabled)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.ALLOWED_ORIGINS,
+    allow_origins=[o for o in settings.ALLOWED_ORIGINS if o != "*"],
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Accept", "Origin"],
 )
 
 from fastapi.staticfiles import StaticFiles
@@ -125,8 +126,22 @@ if not os.path.exists(website_path):
 
 
 @app.middleware("http")
-async def add_web_no_cache_headers(request: Request, call_next):
+async def add_security_and_cache_headers(request: Request, call_next):
     response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self'; "
+        "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; "
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; "
+        "font-src 'self' https://fonts.gstatic.com https://cdnjs.cloudflare.com data:; "
+        "img-src 'self' data: https:; "
+        "connect-src 'self' ws: wss: http://127.0.0.1:8000 http://localhost:8000 http://localhost:5001 https://pharmatwin-tpee.onrender.com; "
+        "frame-ancestors 'none'; "
+        "base-uri 'self';"
+    )
     if request.url.path.startswith("/web"):
         response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
         response.headers["Pragma"] = "no-cache"

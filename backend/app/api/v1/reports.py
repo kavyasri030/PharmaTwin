@@ -2,7 +2,7 @@
 from datetime import datetime
 from io import BytesIO
 from typing import Any, Dict, List, Optional
-from xml.sax.saxutils import escape as xml_escape
+from html import escape as xml_escape
 import uuid
 
 from bson import ObjectId
@@ -18,7 +18,7 @@ from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, Tabl
 from app.api.v1.auth import get_current_user
 from app.core.database import get_db
 from app.core.realtime import realtime_manager
-from app.models.models import User
+from app.models.models import User, UserRole
 
 router = APIRouter()
 
@@ -536,10 +536,22 @@ async def _find_report_by_ref(db, report_ref: str) -> Optional[Dict[str, Any]]:
     return doc
 
 
+def _is_admin(user: User) -> bool:
+    return str(user.role).lower() == UserRole.ADMIN
+
+
+def _check_report_access(doc: Dict[str, Any], user: User) -> None:
+    if _is_admin(user):
+        return
+    if str(doc.get("user_id", "")) != str(user.id):
+        raise HTTPException(status_code=403, detail="Not authorized to access this report")
+
+
 @router.get("/")
 async def list_reports(current_user: User = Depends(get_current_user)):
     db = get_db()
-    rows = await db.reports.find({}).sort("created_at", -1).limit(30).to_list(30)
+    query = {} if _is_admin(current_user) else {"user_id": str(current_user.id)}
+    rows = await db.reports.find(query).sort("created_at", -1).limit(30).to_list(30)
     reports = []
     for r in rows:
         rid = r.get("report_id") or str(r.get("_id", ""))
@@ -593,6 +605,7 @@ async def get_report_detail(report_ref: str, current_user: User = Depends(get_cu
     doc = await _find_report_by_ref(db, report_ref)
     if not doc:
         raise HTTPException(status_code=404, detail="Report not found")
+    _check_report_access(doc, current_user)
     doc = await _hydrate_report_doc(db, doc)
     rid = doc.get("report_id") or str(doc.get("_id", ""))
     return {
@@ -620,6 +633,7 @@ async def download_report_pdf(
     doc = await _find_report_by_ref(db, report_ref)
     if not doc:
         raise HTTPException(status_code=404, detail="Report not found")
+    _check_report_access(doc, current_user)
     doc = await _hydrate_report_doc(db, doc)
     pdf_bytes = build_report_pdf_bytes(doc, user_email=current_user.email or current_user.name)
     rid = doc.get("report_id") or report_ref
@@ -641,6 +655,7 @@ async def delete_report(report_ref: str, current_user: User = Depends(get_curren
     doc = await _find_report_by_ref(db, report_ref)
     if not doc:
         raise HTTPException(status_code=404, detail="Report not found")
+    _check_report_access(doc, current_user)
     await db.reports.delete_one({"_id": doc["_id"]})
     await realtime_manager.broadcast_event("report_deleted", {"report_id": doc.get("report_id") or str(doc["_id"])}, source="api")
     return {"message": "Report deleted"}

@@ -15,7 +15,7 @@ from app.api.v1.reports import (
 )
 from app.core.database import get_db
 from app.core.realtime import realtime_manager
-from app.models.models import User
+from app.models.models import User, UserRole
 from app.services.llama_service import llama_service
 from ml.inference.predictor import PharmaTwinPredictor
 
@@ -187,9 +187,18 @@ async def run_prediction(
 
         return resp
 
-    except Exception as e:
-        logger.error(f"Prediction failed: {e}")
-        raise HTTPException(status_code=500, detail=f"Prediction failed: {str(e)}")
+    except Exception:
+        logger.exception("Prediction failed")
+        raise HTTPException(status_code=500, detail="Prediction failed due to an internal error.")
+
+
+def _is_admin(user: User) -> bool:
+    return str(user.role).lower() == UserRole.ADMIN
+
+
+def _pred_owner_filter(user: User) -> dict:
+    uid = ObjectId(user.id) if ObjectId.is_valid(user.id) else user.id
+    return {"user_id": uid}
 
 
 @router.get("/", response_model=List[PredictionListItem])
@@ -198,9 +207,10 @@ async def list_predictions(
     limit: int = 20,
     current_user: User = Depends(get_workspace_user),
 ):
-    """List workspace predictions."""
+    """List workspace predictions scoped by ownership (admins see all)."""
     db = get_db()
-    cursor = db.predictions.find({}).sort("created_at", -1).skip(skip).limit(limit)
+    query = {} if _is_admin(current_user) else _pred_owner_filter(current_user)
+    cursor = db.predictions.find(query).sort("created_at", -1).skip(skip).limit(limit)
     predictions = await cursor.to_list(length=limit)
 
     return [
@@ -223,7 +233,7 @@ async def get_prediction(
     prediction_id: str,
     current_user: User = Depends(get_workspace_user),
 ):
-    """Get prediction by ID."""
+    """Get prediction by ID (owner or admin only)."""
     if not ObjectId.is_valid(prediction_id):
         raise HTTPException(status_code=404, detail="Prediction not found")
 
@@ -231,6 +241,8 @@ async def get_prediction(
     pred = await db.predictions.find_one({"_id": ObjectId(prediction_id)})
     if not pred:
         raise HTTPException(status_code=404, detail="Prediction not found")
+    if not _is_admin(current_user) and str(pred.get("user_id", "")) != str(current_user.id):
+        raise HTTPException(status_code=403, detail="Not authorized to access this prediction")
 
     input_params = pred.get("input_params", {})
     recs = build_optimization_recommendations(input_params, pred)

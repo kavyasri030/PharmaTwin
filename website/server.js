@@ -11,27 +11,53 @@ const RENDER_BACKEND_ORIGIN = process.env.RENDER_BACKEND_ORIGIN || 'https://phar
 const OLLAMA_URL = process.env.OLLAMA_BASE_URL || 'http://127.0.0.1:11434';
 const OLLAMA_MODEL = process.env.OLLAMA_MODEL || 'llama3:latest';
 
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  next();
+});
 app.use(cors());
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(express.static(path.join(__dirname)));
 
-async function proxyToBackend(method, apiPath, data = null, params = null) {
+function buildForwardHeaders(req) {
+  const headers = {};
+  if (req.headers.authorization) headers.Authorization = req.headers.authorization;
+  if (req.headers.accept) headers.Accept = req.headers.accept;
+  if (req.headers['content-type']) headers['Content-Type'] = req.headers['content-type'];
+  return headers;
+}
+
+async function proxyToBackend(method, apiPath, options = {}) {
+  const { data = undefined, headers = {}, responseType = 'arraybuffer', timeout } = options;
   const targets = [LOCAL_BACKEND_ORIGIN, RENDER_BACKEND_ORIGIN];
+  const hasBody = !['GET', 'HEAD'].includes(String(method).toUpperCase()) && data !== undefined;
+  const reqTimeout =
+    timeout || (apiPath.includes('/chat/') || apiPath.includes('/predictions') || apiPath.includes('/health') ? 45000 : 15000);
+
   for (const origin of targets) {
     try {
       const response = await axios({
         method,
         url: `${origin}/api/v1${apiPath}`,
-        data,
-        params,
-        timeout: apiPath.includes('/chat/') || apiPath.includes('/predictions') ? 45000 : 5000,
+        data: hasBody ? data : undefined,
+        headers,
+        responseType,
+        timeout: reqTimeout,
+        validateStatus: () => true,
       });
-      return { ok: true, status: response.status, data: response.data, origin };
-    } catch (err) {
-      if (err.response) {
-        return { ok: false, status: err.response.status, data: err.response.data, origin };
-      }
+      return {
+        ok: response.status >= 200 && response.status < 300,
+        status: response.status,
+        data: response.data,
+        headers: response.headers,
+        origin,
+      };
+    } catch {
+      // Network error / timeout: try next target
     }
   }
   return null;
@@ -41,7 +67,7 @@ async function proxyToBackend(method, apiPath, data = null, params = null) {
 app.get('/api/client-config', async (req, res) => {
   let activeOrigin = LOCAL_BACKEND_ORIGIN;
   try {
-    await axios.get(`${LOCAL_BACKEND_ORIGIN}/health`, { timeout: 1500 });
+    await axios.get(`${LOCAL_BACKEND_ORIGIN}/`, { timeout: 3000 });
   } catch {
     activeOrigin = RENDER_BACKEND_ORIGIN;
   }
@@ -53,13 +79,23 @@ app.get('/api/client-config', async (req, res) => {
   });
 });
 
-// Proxy all /api/v1/* requests to FastAPI backend (with Llama fallback for chat)
+// Proxy all /api/v1/* requests to FastAPI backend (forwarding auth headers & binary payloads)
 app.all('/api/v1/*', async (req, res) => {
   const subPath = req.originalUrl.replace(/^\/api\/v1/, '') || '/';
-  const result = await proxyToBackend(req.method, subPath, req.body);
+  const result = await proxyToBackend(req.method, subPath, {
+    data: req.body,
+    headers: buildForwardHeaders(req),
+    responseType: 'arraybuffer',
+  });
 
   if (result) {
-    return res.status(result.status).json(result.data);
+    if (result.headers['content-type']) {
+      res.setHeader('Content-Type', result.headers['content-type']);
+    }
+    if (result.headers['content-disposition']) {
+      res.setHeader('Content-Disposition', result.headers['content-disposition']);
+    }
+    return res.status(result.status).send(Buffer.from(result.data));
   }
 
   // Fallback for chat directly via local Ollama Llama 3 if FastAPI backend is offline
@@ -103,7 +139,7 @@ app.all('/api/v1/*', async (req, res) => {
 });
 
 app.get('/api/health', async (req, res) => {
-  const result = await proxyToBackend('GET', '/health');
+  const result = await proxyToBackend('GET', '/health', { responseType: 'json', timeout: 10000 });
   if (result && result.ok) {
     return res.json(result.data);
   }

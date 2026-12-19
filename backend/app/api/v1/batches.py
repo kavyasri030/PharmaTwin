@@ -1,6 +1,7 @@
 """Batches API with shared workspace access and real-time sync broadcasts."""
 from datetime import datetime
 from typing import List, Optional
+import re
 import uuid
 
 from bson import ObjectId
@@ -10,7 +11,7 @@ from pydantic import BaseModel
 from app.api.v1.auth import get_workspace_user
 from app.core.database import get_db
 from app.core.realtime import realtime_manager
-from app.models.models import BatchStatus, User
+from app.models.models import BatchStatus, User, UserRole
 from ml.inference.predictor import PharmaTwinPredictor
 
 router = APIRouter()
@@ -142,21 +143,42 @@ async def create_batch(
     return _to_response(batch_doc)
 
 
+def _is_admin(user: User) -> bool:
+    return str(user.role).lower() == UserRole.ADMIN
+
+
+def _owner_filter(user: User) -> dict:
+    owner_val = ObjectId(user.id) if ObjectId.is_valid(user.id) else user.id
+    return {"owner_id": owner_val}
+
+
+def _check_batch_access(batch: dict, user: User) -> None:
+    if _is_admin(user):
+        return
+    if str(batch.get("owner_id", "")) != str(user.id):
+        raise HTTPException(status_code=403, detail="Not authorized to access this batch")
+
+
 @router.get("/", response_model=List[BatchResponse])
 async def list_batches(
-    skip: int = 0,
-    limit: int = 50,
-    search: Optional[str] = Query(None),
+    skip: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=200),
+    search: Optional[str] = Query(None, max_length=100),
     status: Optional[str] = Query(None),
     current_user: User = Depends(get_workspace_user),
 ):
     db = get_db()
-    query: dict = {}
+    if _is_admin(current_user):
+        query: dict = {}
+    else:
+        owner_val = ObjectId(current_user.id) if ObjectId.is_valid(current_user.id) else current_user.id
+        query = {"owner_id": owner_val}
 
-    if search:
+    if search and search.strip():
+        safe_search = re.escape(search.strip()[:100])
         query["$or"] = [
-            {"drug_name": {"$regex": search, "$options": "i"}},
-            {"batch_id": {"$regex": search, "$options": "i"}},
+            {"drug_name": {"$regex": safe_search, "$options": "i"}},
+            {"batch_id": {"$regex": safe_search, "$options": "i"}},
         ]
     if status and status.upper() != "ALL":
         query["status"] = status.lower()
@@ -175,6 +197,7 @@ async def get_batch(
     batch = await db.batches.find_one(_build_id_filter(batch_id))
     if not batch:
         raise HTTPException(status_code=404, detail="Batch not found")
+    _check_batch_access(batch, current_user)
     return _to_response(batch)
 
 
@@ -191,12 +214,15 @@ async def update_batch_status(
 
     db = get_db()
     id_filter = _build_id_filter(batch_id)
-    result = await db.batches.update_one(
+    existing = await db.batches.find_one(id_filter)
+    if not existing:
+        raise HTTPException(status_code=404, detail="Batch not found")
+    _check_batch_access(existing, current_user)
+
+    await db.batches.update_one(
         id_filter,
         {"$set": {"status": new_status, "updated_at": datetime.utcnow()}},
     )
-    if result.matched_count == 0:
-        raise HTTPException(status_code=404, detail="Batch not found")
 
     updated = await db.batches.find_one(id_filter)
     payload = _serialize_batch(updated) if updated else {"batch_id": batch_id, "status": new_status}
@@ -216,6 +242,7 @@ async def delete_batch(
     existing = await db.batches.find_one(id_filter)
     if not existing:
         raise HTTPException(status_code=404, detail="Batch not found")
+    _check_batch_access(existing, current_user)
 
     await db.batches.delete_one(id_filter)
     await realtime_manager.broadcast_event(

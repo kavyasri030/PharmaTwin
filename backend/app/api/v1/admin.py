@@ -3,7 +3,7 @@ from datetime import datetime
 
 from fastapi import APIRouter, Depends
 
-from app.api.v1.auth import get_current_user
+from app.api.v1.auth import require_admin
 from app.core.database import get_db, get_db_mode
 from app.core.realtime import realtime_manager
 from app.models.models import User
@@ -14,7 +14,7 @@ router = APIRouter()
 
 @router.get("/stats")
 async def get_admin_stats(
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_admin),
 ):
     db = get_db()
     user_count = await db.users.count_documents({})
@@ -45,7 +45,7 @@ async def get_admin_stats(
 
 @router.get("/users")
 async def list_users(
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_admin),
 ):
     db = get_db()
     users = await db.users.find({}).limit(50).to_list(50)
@@ -65,7 +65,7 @@ async def list_users(
 @router.post("/ai/retrain")
 async def trigger_retrain(
     model_name: str = "all",
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_admin),
 ):
     payload = {
         "status": "completed",
@@ -78,7 +78,7 @@ async def trigger_retrain(
 
 
 @router.get("/ai/metrics")
-async def get_model_metrics(current_user: User = Depends(get_current_user)):
+async def get_model_metrics(current_user: User = Depends(require_admin)):
     llama_status = await llama_service.check_status()
     return {
         "llama": llama_status,

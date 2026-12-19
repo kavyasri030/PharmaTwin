@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 import copy
 import logging
+import re
 import uuid
 
 from bson import ObjectId
@@ -75,9 +76,10 @@ def _condition_to_postgrest(field: str, cond: Any) -> Tuple[str, str]:
     col = "id" if field == "_id" else field
     if isinstance(cond, dict):
         if "$regex" in cond:
-            pattern = str(cond["$regex"]).replace("*", "")
+            raw_pattern = re.sub(r"\\(.)", r"\1", str(cond["$regex"]))
+            sanitized = re.sub(r"[*%(),]", "", raw_pattern)
             op = "ilike" if "i" in str(cond.get("$options", "")) else "like"
-            return col, f"{op}.*{pattern}*"
+            return col, f"{op}.*{sanitized}*"
         if "$in" in cond:
             items = ",".join(_format_scalar(x) for x in cond["$in"])
             return col, f"in.({items})"

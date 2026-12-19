@@ -112,6 +112,13 @@
   <script>
     async function loadAdminStats() {
       const res = await PharmaCore.apiFetch('/admin/stats');
+      if (res.status === 403) {
+        const mainEl = document.querySelector('main.app-container');
+        if (mainEl) {
+          mainEl.innerHTML = '<div class="glass-card" style="padding:2rem;text-align:center;margin-top:2rem;"><h2 style="margin-bottom:0.5rem;">Admin Access Required</h2><p style="opacity:0.8;">Your account does not have administrator privileges to view system telemetry or trigger model calibration.</p><a href="index.html" class="btn btn-primary" style="margin-top:1rem;display:inline-flex;">Return to Dashboard</a></div>';
+        }
+        return;
+      }
       if (!res.ok) return;
       const stats = await res.json();
 
@@ -126,7 +133,9 @@
       document.getElementById('admin-llama-status').innerText = llama.available ? 'Online' : 'Standby';
       document.getElementById('admin-llama-status').className = llama.available ? 'status-pill green' : 'status-pill blue';
       document.getElementById('admin-llama-detail').innerText = llama.available ? `${llama.model} • ${llama.endpoint}` : 'Start Ollama for Llama 3';
-      document.getElementById('admin-db-detail').innerText = stats.db_mode === 'mongodb' ? 'MongoDB Atlas Connected' : 'Local JSON Store (Clean)';
+      document.getElementById('admin-db-detail').innerText =
+        stats.db_mode === 'supabase' ? 'Supabase PostgreSQL Connected' :
+        stats.db_mode === 'mongodb' ? 'MongoDB Atlas Connected' : 'Local JSON Store (Clean)';
 
       const c = stats.connected_clients || {};
       document.getElementById('admin-sync-detail').innerText = `Web: ${c.web || 0} • App: ${c.app || 0} connected`;

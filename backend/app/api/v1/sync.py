@@ -1,5 +1,6 @@
 """Real-Time WebSocket & State Synchronization API for Web + Flutter App."""
 import asyncio
+import logging
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
@@ -17,6 +18,7 @@ from app.models.models import User
 from app.services.llama_service import llama_service
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 
 class TwinSyncPayload(BaseModel):
@@ -42,14 +44,14 @@ async def _verify_ws_token(token: Optional[str]) -> bool:
             doc = await db.users.find_one({"_id": ObjectId(user_id)})
             if doc and doc.get("is_active", True):
                 return True
-    except Exception:
-        pass
+    except (jwt.ExpiredSignatureError, jwt.InvalidTokenError) as exc:
+        logger.debug("WebSocket JWT verification failed: %s", exc)
     try:
         decoded = verify_firebase_token(token)
         if decoded.get("uid"):
             return True
-    except Exception:
-        pass
+    except ValueError as exc:
+        logger.debug("WebSocket Firebase token verification failed: %s", exc)
     return False
 
 
@@ -58,16 +60,15 @@ async def get_workspace_history(
     limit: int = 30,
     current_user: User = Depends(get_current_user),
 ):
-    """Unified real-time activity history across Predictions, Batches, Simulations, Reports & AI Chat."""
+    """Unified real-time activity history across Predictions, Batches, Simulations & Reports."""
     db = get_db()
     per_table = max(5, min(limit, 20))
 
-    preds, batches, sims, reports, chats = await asyncio.gather(
+    preds, batches, sims, reports = await asyncio.gather(
         db.predictions.find({}).sort("created_at", -1).limit(per_table).to_list(per_table),
         db.batches.find({}).sort("created_at", -1).limit(per_table).to_list(per_table),
         db.simulations.find({}).sort("created_at", -1).limit(per_table).to_list(per_table),
         db.reports.find({}).sort("created_at", -1).limit(per_table).to_list(per_table),
-        db.chat_messages.find({}).sort("created_at", -1).limit(per_table).to_list(per_table),
     )
 
     def _iso(val: Any) -> str:
@@ -119,20 +120,6 @@ async def get_workspace_history(
             "badge": "REPORT",
             "created_at": _iso(r.get("created_at")),
         })
-
-    for c in chats:
-        if c.get("role") == "user":
-            text = str(c.get("content", "")).strip()
-            snippet = text if len(text) <= 72 else text[:69] + "..."
-            src = str(c.get("client") or "api").upper()
-            events.append({
-                "id": str(c.get("_id", "")),
-                "category": "chat",
-                "title": f"Llama 3 Query ({src})",
-                "subtitle": snippet,
-                "badge": "CHAT",
-                "created_at": _iso(c.get("created_at")),
-            })
 
     events.sort(key=lambda item: item.get("created_at") or "", reverse=True)
     return {"items": events[:limit], "total": len(events)}
